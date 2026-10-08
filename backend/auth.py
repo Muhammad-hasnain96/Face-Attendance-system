@@ -73,20 +73,20 @@ def init_auth_tables():
 
 
 def ensure_default_admin():
-    """Ensures at least one default administrator account exists (admin / admin123)."""
+    """Ensures at least one default administrator account exists (admin / digitalsoft)."""
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
     user = cursor.fetchone()
 
     if not user:
-        p_hash, salt = hash_password("admin123")
+        p_hash, salt = hash_password("digitalsoft")
         cursor.execute("""
         INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
         VALUES (?, ?, ?, ?, ?, NULL)
         """, ("admin", p_hash, salt, "admin", "System Administrator"))
         conn.commit()
-        print(" -> [Auth] Initialized default admin account: Username: 'admin' | Password: 'admin123'")
+        print(" -> [Auth] Initialized default admin account: Username: 'admin'")
 
     conn.close()
 

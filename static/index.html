@@ -51,7 +51,7 @@
                             <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 text-xs pointer-events-none">
                                 <i class="fa-solid fa-user"></i>
                             </span>
-                            <input type="text" id="loginUsername" required autocomplete="username" value="admin" placeholder="e.g. admin" class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 font-medium transition">
+                            <input type="text" id="loginUsername" required autocomplete="username" value="" placeholder="Enter username" class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 font-medium transition">
                         </div>
                     </div>
 
@@ -63,7 +63,7 @@
                             <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 text-xs pointer-events-none">
                                 <i class="fa-solid fa-lock"></i>
                             </span>
-                            <input type="password" id="loginPassword" required autocomplete="current-password" value="admin123" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 font-medium transition">
+                            <input type="password" id="loginPassword" required autocomplete="current-password" value="" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 font-medium transition">
                             <button type="button" onclick="toggleLoginPasswordVisibility()" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300 text-xs">
                                 <i id="loginPassEyeIcon" class="fa-solid fa-eye"></i>
                             </button>
@@ -89,7 +89,7 @@
                         <i class="fa-solid fa-shield-check text-emerald-400"></i>
                         <span>PBKDF2-SHA256 Encrypted</span>
                     </span>
-                    <span class="font-mono text-indigo-400">Default: admin / admin123</span>
+                    <span class="text-slate-500 font-mono text-[10px]">Administrative Access Only</span>
                 </div>
             </div>
         </div>
