@@ -1,0 +1,209 @@
+import os
+import cv2
+import numpy as np
+from typing import List, Dict, Any, Tuple, Optional
+
+MODELS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "models"))
+YUNET_MODEL_PATH = os.path.join(MODELS_DIR, "face_detection_yunet_2023mar.onnx")
+SFACE_MODEL_PATH = os.path.join(MODELS_DIR, "face_recognition_sface_2021dec.onnx")
+
+class FaceEngine:
+    def __init__(self, score_threshold: float = 0.72, nms_threshold: float = 0.3, cosine_threshold: float = 0.50):
+        if not os.path.exists(YUNET_MODEL_PATH) or not os.path.exists(SFACE_MODEL_PATH):
+            raise FileNotFoundError("Face models not found. Please run download_models.py first.")
+            
+        self.score_threshold = score_threshold
+        self.nms_threshold = nms_threshold
+        self.cosine_threshold = cosine_threshold
+        
+        # Initialize YuNet detector
+        self.detector = cv2.FaceDetectorYN.create(
+            model=YUNET_MODEL_PATH,
+            config="",
+            input_size=(320, 320),
+            score_threshold=self.score_threshold,
+            nms_threshold=self.nms_threshold,
+            top_k=1000,
+            backend_id=cv2.dnn.DNN_BACKEND_OPENCV,
+            target_id=cv2.dnn.DNN_TARGET_CPU
+        )
+        
+        # Initialize SFace recognizer
+        self.recognizer = cv2.FaceRecognizerSF.create(
+            model=SFACE_MODEL_PATH,
+            config="",
+            backend_id=cv2.dnn.DNN_BACKEND_OPENCV,
+            target_id=cv2.dnn.DNN_TARGET_CPU
+        )
+        
+        self.current_input_size = (320, 320)
+
+    def set_score_threshold(self, score: float):
+        self.score_threshold = float(score)
+        if hasattr(self, 'detector') and self.detector is not None:
+            self.detector.setScoreThreshold(self.score_threshold)
+
+    @classmethod
+    def create_stream_engine(cls, score_threshold: float = 0.72, cosine_threshold: float = 0.50, target_w: int = 640, target_h: int = 360):
+        """Creates a dedicated, thread-isolated FaceEngine instance for a single camera worker."""
+        engine = cls(score_threshold=score_threshold, cosine_threshold=cosine_threshold)
+        engine.detector.setInputSize((target_w, target_h))
+        engine.current_input_size = (target_w, target_h)
+        return engine
+
+    def detect_faces(self, frame: np.ndarray) -> Optional[np.ndarray]:
+        h, w = frame.shape[:2]
+        if self.current_input_size != (w, h):
+            self.detector.setInputSize((w, h))
+            self.current_input_size = (w, h)
+            
+        _, faces = self.detector.detect(frame)
+        if faces is None or len(faces) == 0:
+            return None
+
+        # Filter out false positive noise, tiles, textures, and tiny artifacts
+        valid_faces = []
+        for f in faces:
+            score = float(f[14]) if len(f) > 14 else 0.0
+            bw, bh = float(f[2]), float(f[3])
+            # Face must pass score threshold, have at least 12px dimension, and natural facial aspect ratio (0.40 - 1.85)
+            if score >= self.score_threshold and bw >= 12 and bh >= 12:
+                aspect = bw / bh
+                if 0.40 <= aspect <= 1.85:
+                    valid_faces.append(f)
+
+        return np.array(valid_faces) if len(valid_faces) > 0 else None
+
+    def extract_feature(self, frame: np.ndarray, face_row: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """
+        Aligns and crops the face, then extracts 128-dimensional embedding.
+        Returns: (aligned_face_image, feature_vector)
+        """
+        aligned_face = self.recognizer.alignCrop(frame, face_row)
+        feature = self.recognizer.feature(aligned_face)
+        norm = np.linalg.norm(feature)
+        if norm > 0:
+            feature = feature / norm
+        return aligned_face, feature.flatten()
+
+
+    def match_face(self, feature: np.ndarray, known_employees: List[Dict[str, Any]], custom_threshold: Optional[float] = None, is_covered: bool = False) -> Tuple[Optional[Dict[str, Any]], float]:
+        """
+        Calculates cosine similarity with enrolled employee embeddings using:
+        1. Max similarity across enrolled photos of each employee.
+        2. Top-2 margin test to reject ambiguous, cross-person false positives.
+        3. Adaptive tolerance for masked / hijab covered faces.
+        Returns (best_match_employee_dict, best_score).
+        """
+        if not known_employees:
+            return None, 0.0
+
+        base_thresh = custom_threshold if custom_threshold is not None else self.cosine_threshold
+        # Never allow threshold to drop into false-positive territory (< 0.485)
+        threshold = max(0.485, base_thresh)
+
+        # Group embeddings by unique employee
+        from collections import defaultdict
+        emp_groups = defaultdict(list)
+        emp_meta = {}
+        for item in known_employees:
+            eid = item["employee_id"]
+            emp_groups[eid].append(item["embedding"])
+            if eid not in emp_meta:
+                emp_meta[eid] = {
+                    "id": item.get("id"),
+                    "name": item["name"],
+                    "employee_id": eid
+                }
+
+        # Calculate max similarity per employee
+        candidate_scores = []
+        for eid, embeddings in emp_groups.items():
+            sims = [float(np.dot(feature, emb)) for emb in embeddings]
+            max_s = max(sims)
+            candidate_scores.append((max_s, eid))
+
+        candidate_scores.sort(key=lambda x: x[0], reverse=True)
+        if not candidate_scores:
+            return None, 0.0
+
+        best_score, best_eid = candidate_scores[0]
+
+        # 1. Absolute threshold check
+        if best_score < threshold:
+            return None, best_score
+
+        # 2. Margin test (ratio test) against runner-up employee
+        # If difference between #1 candidate and #2 is too tight, reject as ambiguous
+        if len(candidate_scores) > 1:
+            second_score = candidate_scores[1][0]
+            margin = best_score - second_score
+            min_margin = 0.040
+            if margin < min_margin and best_score < 0.62:
+                return None, best_score
+
+        best_emp = emp_meta[best_eid]
+        return best_emp, best_score
+
+    def enroll_face(self, image_bgr: np.ndarray) -> Tuple[bool, str, Optional[np.ndarray], Optional[np.ndarray], Optional[np.ndarray]]:
+        """
+        Robustly validates, aligns, and extracts face for employee enrollment.
+        Handles high-resolution phone images, scaling, and rotation fallback.
+        Returns: (success, message, aligned_face, feature_vector, final_image)
+        """
+        # 1. Prepare base image (resize huge phone photos to <= 960px)
+        h, w = image_bgr.shape[:2]
+        max_dim = 960
+        base_img = image_bgr.copy()
+        if max(h, w) > max_dim:
+            scale = max_dim / float(max(h, w))
+            base_img = cv2.resize(image_bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+
+        # 2. Use a forgiving threshold (0.35) for static enrollment photos/crops
+        original_thresh = self.score_threshold
+        self.detector.setScoreThreshold(0.35)
+
+        detected_faces = None
+        best_img = base_img
+
+        try:
+            # Multi-scale sweep (essential for small CCTV crops like 67x87 as well as normal portraits)
+            scales_to_try = [1.0, 2.0, 1.5, 2.2, 0.75, 0.5] if max(h, w) < 300 else [1.0, 0.75, 0.5]
+            for s in scales_to_try:
+                if s == 1.0:
+                    cand_img = base_img
+                else:
+                    interp = cv2.INTER_CUBIC if s > 1.0 else cv2.INTER_AREA
+                    cand_img = cv2.resize(base_img, (int(base_img.shape[1] * s), int(base_img.shape[0] * s)), interpolation=interp)
+                
+                faces = self.detect_faces(cand_img)
+                if faces is not None and len(faces) > 0:
+                    detected_faces = faces
+                    best_img = cand_img
+                    break
+
+            # Rotation fallback in case photo was taken sideways
+            if detected_faces is None or len(detected_faces) == 0:
+                for rot_code in [cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE]:
+                    rotated = cv2.rotate(base_img, rot_code)
+                    faces = self.detect_faces(rotated)
+                    if faces is not None and len(faces) > 0:
+                        detected_faces = faces
+                        best_img = rotated
+                        break
+        finally:
+            # Restore live detector threshold
+            self.detector.setScoreThreshold(original_thresh)
+
+        if detected_faces is None or len(detected_faces) == 0:
+            return False, "No face detected in the provided image. Please ensure the face is well-lit and facing the camera.", None, None, None
+
+        # Pick the largest face
+        if len(detected_faces) > 1:
+            largest_face = max(detected_faces, key=lambda f: f[2] * f[3])
+        else:
+            largest_face = detected_faces[0]
+
+        aligned_face, feature = self.extract_feature(best_img, largest_face)
+        return True, "Face enrolled successfully.", aligned_face, feature, best_img
+

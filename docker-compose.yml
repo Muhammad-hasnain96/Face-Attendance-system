@@ -1,0 +1,36 @@
+version: '3.8'
+
+services:
+  vision-attend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vision-attend-app
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - PYTHONUNBUFFERED=1
+      - PORT=8000
+    volumes:
+      # Persistent SQLite database, settings & staff face samples
+      - vision_data:/app/data
+      # Persistent attendance snapshots
+      - vision_snapshots:/app/static/snapshots
+      # Persistent unknown visitor face crops
+      - vision_unknown:/app/static/unknown
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/settings"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  vision_data:
+    name: vision_attend_data
+  vision_snapshots:
+    name: vision_attend_snapshots
+  vision_unknown:
+    name: vision_attend_unknown
+

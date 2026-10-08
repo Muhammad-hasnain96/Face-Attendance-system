@@ -1,0 +1,1303 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-slate-950">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VisionAttend Enterprise | AI Surveillance & Attendance Platform</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/static/styles.css?v=2.5.1">
+</head>
+<body class="h-full flex flex-col overflow-hidden selection:bg-indigo-500 selection:text-white bg-slate-950 font-sans">
+
+    <!-- FULL-SCREEN PROFESSIONAL LOGIN VIEW -->
+    <div id="loginView" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950 p-4 overflow-y-auto">
+        <!-- Background subtle glow/mesh -->
+        <div class="absolute inset-0 bg-[radial-gradient(ellipse_80%_80%_at_50%_-20%,rgba(99,102,241,0.25),rgba(255,255,255,0))] pointer-events-none"></div>
+        <div class="absolute -top-40 -right-40 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none"></div>
+        <div class="absolute -bottom-40 -left-40 w-96 h-96 bg-cyan-600/10 rounded-full blur-3xl pointer-events-none"></div>
+
+        <div class="w-full max-w-md relative z-10">
+            <!-- Brand Badge -->
+            <div class="text-center mb-6">
+                <div class="inline-flex w-16 h-16 rounded-2xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 items-center justify-center shadow-xl shadow-indigo-500/30 mb-3 border border-indigo-400/30">
+                    <i class="fa-solid fa-fingerprint text-white text-3xl"></i>
+                </div>
+                <h1 class="text-2xl font-bold tracking-tight text-white flex items-center justify-center space-x-2">
+                    <span>VisionAttend</span>
+                    <span class="text-xs font-bold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 font-mono">ENTERPRISE</span>
+                </h1>
+                <p class="text-xs text-slate-400 mt-1">Multi-Camera AI Face Surveillance & Biometric Attendance</p>
+            </div>
+
+            <!-- Login Card -->
+            <div class="bg-slate-900/90 border border-slate-800 backdrop-blur-xl rounded-2xl p-6 sm:p-8 shadow-2xl shadow-black/80 space-y-5">
+                <div>
+                    <h2 class="text-lg font-bold text-white tracking-wide">Sign In to Dashboard</h2>
+                    <p class="text-xs text-slate-400 mt-0.5">Enter your administrative credentials to continue.</p>
+                </div>
+
+                <!-- Error Message Banner -->
+                <div id="loginError" class="hidden p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 flex items-center space-x-2">
+                    <i class="fa-solid fa-triangle-exclamation text-rose-400 text-sm"></i>
+                    <span id="loginErrorText">Invalid username or password.</span>
+                </div>
+
+                <form id="loginForm" onsubmit="handleLogin(event)" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1.5">Username</label>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 text-xs pointer-events-none">
+                                <i class="fa-solid fa-user"></i>
+                            </span>
+                            <input type="text" id="loginUsername" required autocomplete="username" value="admin" placeholder="e.g. admin" class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 font-medium transition">
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="flex items-center justify-between mb-1.5">
+                            <label class="block text-xs font-medium text-slate-300">Password</label>
+                        </div>
+                        <div class="relative">
+                            <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-slate-500 text-xs pointer-events-none">
+                                <i class="fa-solid fa-lock"></i>
+                            </span>
+                            <input type="password" id="loginPassword" required autocomplete="current-password" value="admin123" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-10 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 font-medium transition">
+                            <button type="button" onclick="toggleLoginPasswordVisibility()" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300 text-xs">
+                                <i id="loginPassEyeIcon" class="fa-solid fa-eye"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between pt-1">
+                        <label class="flex items-center space-x-2 cursor-pointer">
+                            <input type="checkbox" id="loginRememberMe" checked class="rounded bg-slate-950 border-slate-800 text-indigo-600 focus:ring-0">
+                            <span class="text-xs text-slate-400">Remember this session</span>
+                        </label>
+                    </div>
+
+                    <button type="submit" id="loginSubmitBtn" class="w-full bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-semibold py-3 rounded-xl shadow-lg shadow-indigo-600/30 transition flex items-center justify-center space-x-2">
+                        <span id="loginBtnText">Sign In to Console</span>
+                        <i id="loginSpinner" class="fa-solid fa-spinner fa-spin hidden"></i>
+                    </button>
+                </form>
+
+                <!-- Security Footer Note -->
+                <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+                    <span class="flex items-center space-x-1.5">
+                        <i class="fa-solid fa-shield-check text-emerald-400"></i>
+                        <span>PBKDF2-SHA256 Encrypted</span>
+                    </span>
+                    <span class="font-mono text-indigo-400">Default: admin / admin123</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- DEDICATED EMPLOYEE SELF-SERVICE PORTAL (Visible ONLY for Role: 'employee') -->
+    <div id="employeePortalView" class="h-full w-full flex flex-col bg-slate-950 overflow-hidden hidden">
+        <!-- Top Header -->
+        <header class="h-16 bg-slate-900/90 border-b border-slate-800/80 backdrop-blur-md px-6 flex items-center justify-between z-20 shrink-0">
+            <div class="flex items-center space-x-3">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                    <i class="fa-solid fa-fingerprint text-white text-lg"></i>
+                </div>
+                <div>
+                    <div class="flex items-center space-x-1.5">
+                        <span class="font-bold text-sm tracking-tight text-white">VisionAttend</span>
+                        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">MY ATTENDANCE</span>
+                    </div>
+                    <p class="text-[10px] text-slate-400 font-mono">Employee Self-Service Portal</p>
+                </div>
+            </div>
+
+            <div class="flex items-center space-x-4">
+                <!-- Digital Clock -->
+                <div class="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-800/50 border border-slate-700/50 text-xs font-mono text-slate-300">
+                    <i class="fa-regular fa-clock text-slate-400"></i>
+                    <span id="empCurrentTime">--:--:--</span>
+                </div>
+
+                <!-- Employee Profile & Logout -->
+                <div class="flex items-center pl-3 border-l border-slate-800 space-x-2.5">
+                    <div class="flex items-center space-x-2.5">
+                        <div id="empAvatarContainer" class="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-600 to-indigo-500 text-white flex items-center justify-center font-bold text-xs shadow-md border border-cyan-400/30 overflow-hidden">
+                            <span id="empAvatarInitial">E</span>
+                            <img id="empAvatarImg" class="w-full h-full object-cover hidden" alt="Avatar">
+                        </div>
+                        <div class="text-left">
+                            <div id="empHeaderName" class="text-xs font-semibold text-white leading-tight">Employee</div>
+                            <div id="empHeaderId" class="text-[10px] text-cyan-400 font-mono leading-tight">EMP-000</div>
+                        </div>
+                    </div>
+                    <button onclick="logout()" class="p-2 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-slate-700/60 transition text-xs flex items-center space-x-1.5" title="Sign Out of Portal">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                        <span class="hidden sm:inline text-[11px] font-medium">Logout</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Content Container -->
+        <main class="flex-1 overflow-y-auto p-6 space-y-6 max-w-6xl mx-auto w-full">
+            <!-- Welcome & Today's Attendance Banner -->
+            <div class="p-6 rounded-2xl bg-gradient-to-r from-indigo-950/70 via-slate-900/80 to-slate-900 border border-indigo-500/20 shadow-xl flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div class="space-y-1">
+                    <div class="inline-flex items-center space-x-1.5 px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-[10px] font-mono font-semibold">
+                        <i class="fa-solid fa-id-badge"></i>
+                        <span id="empBannerDept">Department: General</span>
+                    </div>
+                    <h2 class="text-xl font-bold text-white tracking-tight flex items-center space-x-2">
+                        <span>Welcome,</span>
+                        <span id="empBannerName" class="text-indigo-400">Employee</span>
+                    </h2>
+                    <p class="text-xs text-slate-400">Here is your verified multi-camera AI attendance overview and log history.</p>
+                </div>
+
+                <!-- Today's Status Card -->
+                <div id="empTodayCard" class="p-3.5 rounded-xl bg-slate-950/70 border border-slate-800 flex items-center space-x-3.5 shrink-0">
+                    <div id="empTodayIcon" class="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/30 flex items-center justify-center text-lg">
+                        <i class="fa-solid fa-circle-check"></i>
+                    </div>
+                    <div>
+                        <div class="text-[10px] uppercase tracking-wider text-slate-400 font-mono">Today's Check-in</div>
+                        <div id="empTodayTime" class="text-sm font-bold text-white">Loading...</div>
+                        <div id="empTodayLocation" class="text-[10px] text-slate-400 font-mono">--</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3 Metric Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div class="saas-card p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs text-slate-400">Today's Status</span>
+                        <i class="fa-solid fa-calendar-day text-indigo-400"></i>
+                    </div>
+                    <div id="empKpiStatus" class="text-lg font-bold text-emerald-400">--</div>
+                    <div class="text-[10px] text-slate-500 mt-1 font-mono">Automated AI Recognition</div>
+                </div>
+
+                <div class="saas-card p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs text-slate-400">This Month's Presence</span>
+                        <i class="fa-solid fa-calendar-check text-cyan-400"></i>
+                    </div>
+                    <div id="empKpiMonth" class="text-lg font-bold text-white">-- Days</div>
+                    <div class="text-[10px] text-slate-500 mt-1 font-mono">Official Workdays Recorded</div>
+                </div>
+
+                <div class="saas-card p-4">
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs text-slate-400">Total Recorded Days</span>
+                        <i class="fa-solid fa-award text-amber-400"></i>
+                    </div>
+                    <div id="empKpiTotal" class="text-lg font-bold text-white">-- Days</div>
+                    <div class="text-[10px] text-slate-500 mt-1 font-mono">Lifetime Verified Logs</div>
+                </div>
+            </div>
+
+            <!-- Attendance Ledger & Password Change Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- Left 2 Columns: Attendance Ledger -->
+                <div class="lg:col-span-2 saas-card p-6 space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                                <i class="fa-solid fa-clock-rotate-left text-indigo-400"></i>
+                                <span>My Attendance Activity Ledger</span>
+                            </h3>
+                            <p class="text-xs text-slate-400">All facial recognition check-ins recorded by surveillance points</p>
+                        </div>
+
+                        <div class="flex items-center space-x-2">
+                            <input type="date" id="empFilterDate" onchange="loadMyAttendance()" class="bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            <button onclick="document.getElementById('empFilterDate').value=''; loadMyAttendance();" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700" title="Show All Dates">
+                                All
+                            </button>
+                            <button onclick="loadMyAttendance()" class="px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs" title="Refresh">
+                                <i class="fa-solid fa-rotate-right"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="border-b border-slate-800 text-[11px] font-mono uppercase text-slate-400">
+                                    <th class="py-2.5 px-3">Date</th>
+                                    <th class="py-2.5 px-3">Check-In Time</th>
+                                    <th class="py-2.5 px-3">Camera Point</th>
+                                    <th class="py-2.5 px-3">Covering</th>
+                                    <th class="py-2.5 px-3">Confidence</th>
+                                    <th class="py-2.5 px-3 text-right">Snapshot</th>
+                                </tr>
+                            </thead>
+                            <tbody id="empAttendanceTableBody" class="divide-y divide-slate-800/60 text-xs">
+                                <tr>
+                                    <td colspan="6" class="py-8 text-center text-slate-500">
+                                        <i class="fa-solid fa-spinner fa-spin text-indigo-500 mr-2"></i> Loading attendance logs...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- Right 1 Column: Change Password & Security Card -->
+                <div class="saas-card p-6 space-y-4">
+                    <div class="border-b border-slate-800 pb-3">
+                        <h3 class="text-sm font-bold text-white flex items-center space-x-2">
+                            <i class="fa-solid fa-lock text-cyan-400"></i>
+                            <span>Change Password</span>
+                        </h3>
+                        <p class="text-xs text-slate-400 mt-0.5">Keep your attendance portal account secure.</p>
+                    </div>
+
+                    <form id="empChangePasswordForm" onsubmit="handleEmployeeChangePassword(event)" class="space-y-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">Current Password</label>
+                            <input type="password" id="empCurrentPassword" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-300 mb-1">New Password (min 6 chars)</label>
+                            <input type="password" id="empNewPassword" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        </div>
+                        <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white text-xs py-2 rounded-lg font-medium transition shadow-md shadow-indigo-600/20">
+                            Update My Password
+                        </button>
+                    </form>
+
+                    <div class="pt-3 border-t border-slate-800 text-[11px] text-slate-400 space-y-1.5">
+                        <div class="flex items-center space-x-1.5 text-slate-300 font-medium">
+                            <i class="fa-solid fa-shield-check text-emerald-400"></i>
+                            <span>Security & Privacy Notice</span>
+                        </div>
+                        <p>Your portal account is restricted strictly to your own biometric attendance logs. Surveillance video feeds and other employee records are accessible only by official administrators and HR.</p>
+                    </div>
+                </div>
+            </div>
+        </main>
+    </div>
+
+    <!-- MAIN APP SHELL (Hidden until authenticated) -->
+    <div id="appRoot" class="h-full w-full flex overflow-hidden hidden">
+        <!-- LEFT SIDEBAR -->
+        <aside class="w-64 bg-slate-900/95 border-r border-slate-800/80 flex flex-col justify-between z-30 shrink-0">
+            <!-- Brand Header -->
+            <div>
+                <div class="h-16 px-5 flex items-center justify-between border-b border-slate-800/80">
+                    <div class="flex items-center space-x-3">
+                        <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
+                            <i class="fa-solid fa-fingerprint text-white text-lg"></i>
+                        </div>
+                        <div>
+                            <div class="flex items-center space-x-1.5">
+                                <span class="font-bold text-sm tracking-tight text-white">VisionAttend</span>
+                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">PRO</span>
+                        </div>
+                        <p class="text-[10px] text-slate-400 font-mono">Enterprise AI 2.5</p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Navigation Links -->
+            <div class="p-3 space-y-6">
+                <!-- Group 1: Monitoring -->
+                <div>
+                    <div class="px-3 mb-2 text-[10px] font-bold tracking-wider uppercase text-slate-400 font-mono">Monitoring</div>
+                    <div class="space-y-1">
+                        <button onclick="switchTab('dashboard')" id="nav-dashboard" class="nav-item active w-full">
+                            <i class="fa-solid fa-chart-line text-sm w-4 text-center"></i>
+                            <span>Overview</span>
+                        </button>
+                        <button onclick="switchTab('cameras')" id="nav-cameras" class="nav-item w-full">
+                            <i class="fa-solid fa-video text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-left">Surveillance</span>
+                            <span id="sidebarCamBadge" class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Group 2: Attendance & Security -->
+                <div>
+                    <div class="px-3 mb-2 text-[10px] font-bold tracking-wider uppercase text-slate-400 font-mono">Security & Attendance</div>
+                    <div class="space-y-1">
+                        <button onclick="switchTab('attendance')" id="nav-attendance" class="nav-item w-full">
+                            <i class="fa-solid fa-clipboard-user text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-left">Attendance Log</span>
+                        </button>
+                        <button onclick="switchTab('events')" id="nav-events" class="nav-item w-full">
+                            <i class="fa-solid fa-clock-rotate-left text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-left">Events Log</span>
+                            <span class="text-[9px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 font-mono">Passages</span>
+                        </button>
+                        <button onclick="switchTab('unknown')" id="nav-unknown" class="nav-item w-full">
+                            <i class="fa-solid fa-user-secret text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-left">Unknown Visitors</span>
+                            <span id="sidebarUnknownCount" class="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-mono font-bold hidden">0</span>
+                        </button>
+                        <button onclick="switchTab('employees')" id="nav-employees" class="nav-item w-full">
+                            <i class="fa-solid fa-users-gear text-sm w-4 text-center"></i>
+                            <span class="flex-1 text-left">Staff Directory</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Group 3: System -->
+                <div>
+                    <div class="px-3 mb-2 text-[10px] font-bold tracking-wider uppercase text-slate-400 font-mono">Configuration</div>
+                    <div class="space-y-1">
+                        <button onclick="switchTab('settings')" id="nav-settings" class="nav-item w-full">
+                            <i class="fa-solid fa-sliders text-sm w-4 text-center"></i>
+                            <span>System Settings</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Sidebar Footer / Engine Health Card -->
+        <div class="p-3 border-t border-slate-800/80 bg-slate-950/40">
+            <div class="p-3 rounded-xl bg-slate-900/80 border border-slate-800 text-xs">
+                <div class="flex items-center justify-between mb-1.5">
+                    <span class="font-semibold text-slate-200 text-[11px] flex items-center space-x-1.5">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        <span>AI Inference Core</span>
+                    </span>
+                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-mono font-bold">ACTIVE</span>
+                </div>
+                <div class="text-[10px] text-slate-400 font-mono space-y-0.5">
+                    <div class="flex justify-between"><span>Model:</span><span class="text-slate-300">YuNet + SFace</span></div>
+                    <div class="flex justify-between"><span>Device:</span><span class="text-indigo-400 font-semibold">Intel/AMD CPU</span></div>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- MAIN APP WRAPPER -->
+    <div class="flex-1 flex flex-col min-w-0 overflow-hidden bg-slate-950">
+
+        <!-- TOP APPLICATION BAR -->
+        <header class="h-16 bg-slate-900/80 border-b border-slate-800/80 backdrop-blur-md px-6 flex items-center justify-between z-20 shrink-0">
+            <!-- Breadcrumbs -->
+            <div class="flex items-center space-x-3">
+                <div class="flex items-center space-x-2 text-xs">
+                    <span class="text-slate-400">Enterprise</span>
+                    <i class="fa-solid fa-chevron-right text-[10px] text-slate-500"></i>
+                    <span id="breadcrumbCurrent" class="font-semibold text-white">Executive Overview</span>
+                </div>
+            </div>
+
+            <!-- Right Controls -->
+            <div class="flex items-center space-x-4">
+                <!-- Clock -->
+                <div class="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-800/50 border border-slate-700/50 text-xs font-mono text-slate-300">
+                    <i class="fa-regular fa-clock text-slate-400"></i>
+                    <span id="currentTime">--:--:--</span>
+                </div>
+
+                <!-- Cloud Sync Status Badge (Supabase) -->
+                <button onclick="switchTab('settings')" id="cloudSyncHeaderBadge" class="hidden sm:flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-slate-800/40 border border-slate-700/40 text-xs transition hover:border-slate-600" title="Supabase Cloud Synchronization Status">
+                    <span id="cloudSyncDot" class="w-2 h-2 rounded-full bg-slate-500"></span>
+                    <span id="cloudSyncText" class="font-medium text-slate-400">Setup Cloud Sync</span>
+                </button>
+
+                <!-- System Operational Badge -->
+                <div class="hidden md:flex items-center space-x-2 px-3 py-1.5 rounded-lg bg-emerald-950/40 border border-emerald-500/30 text-xs text-emerald-400">
+                    <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    <span class="font-medium">Surveillance Operational</span>
+                </div>
+
+                <!-- Primary CTA: Enroll Staff -->
+                <button onclick="openEnrollModal()" class="bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white text-xs font-medium px-3.5 py-2 rounded-lg shadow-lg shadow-indigo-600/25 transition flex items-center space-x-2">
+                    <i class="fa-solid fa-user-plus text-xs"></i>
+                    <span>Enroll Staff</span>
+                </button>
+
+                <!-- User Profile & Logout -->
+                <div class="flex items-center pl-3 border-l border-slate-800 space-x-2.5">
+                    <div class="flex items-center space-x-2">
+                        <div class="w-8 h-8 rounded-full bg-gradient-to-tr from-indigo-600 to-violet-500 text-white flex items-center justify-center font-bold text-xs shadow-md border border-indigo-400/30">
+                            <span id="headerUserInitial">A</span>
+                        </div>
+                        <div class="hidden xl:block text-left">
+                            <div id="headerUserName" class="text-xs font-semibold text-white leading-tight">Admin</div>
+                            <div id="headerUserRole" class="text-[10px] text-indigo-400 font-mono leading-tight">Super Admin</div>
+                        </div>
+                    </div>
+                    <button onclick="logout()" class="p-2 rounded-lg bg-slate-800/80 hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 border border-slate-700/60 transition text-xs flex items-center space-x-1.5" title="Sign Out of Console">
+                        <i class="fa-solid fa-arrow-right-from-bracket"></i>
+                        <span class="hidden sm:inline text-[11px] font-medium">Logout</span>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- DYNAMIC PAGE BODY CONTAINER -->
+        <main class="flex-1 overflow-y-auto p-6 space-y-6">
+
+            <!-- TAB 1: EXECUTIVE OVERVIEW (DASHBOARD) -->
+            <section id="tab-dashboard" class="tab-content space-y-6">
+                <!-- 5 KPI Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+                    <!-- KPI 1: Attendance Rate -->
+                    <div class="saas-card p-4 relative overflow-hidden">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-400">Attendance Rate</span>
+                            <div class="w-8 h-8 rounded-lg bg-indigo-500/10 text-indigo-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-chart-pie"></i>
+                            </div>
+                        </div>
+                        <div class="flex items-baseline space-x-2 mb-2">
+                            <span id="kpiAttendanceRate" class="text-2xl font-bold text-white tracking-tight">0%</span>
+                            <span class="text-[11px] text-emerald-400 font-medium font-mono">Today</span>
+                        </div>
+                        <div class="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                            <div id="kpiRateBar" class="bg-gradient-to-r from-indigo-500 to-emerald-400 h-1.5 rounded-full transition-all duration-500" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <!-- KPI 2: Staff Present -->
+                    <div class="saas-card p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-400">Staff Present</span>
+                            <div class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-user-check"></i>
+                            </div>
+                        </div>
+                        <div class="flex items-baseline space-x-2 mb-1">
+                            <span id="kpiPresentCount" class="text-2xl font-bold text-white tracking-tight">0</span>
+                            <span class="text-xs text-slate-400">/ <span id="kpiTotalStaff">0</span> Enrolled</span>
+                        </div>
+                        <span class="text-[11px] text-slate-400">Verified via Facial Recognition</span>
+                    </div>
+
+                    <!-- KPI 3: Cameras Health -->
+                    <div class="saas-card p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-400">Camera System</span>
+                            <div class="w-8 h-8 rounded-lg bg-cyan-500/10 text-cyan-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-video"></i>
+                            </div>
+                        </div>
+                        <div class="flex items-baseline space-x-2 mb-1">
+                            <span id="kpiActiveCams" class="text-2xl font-bold text-emerald-400 tracking-tight">0</span>
+                            <span class="text-xs text-slate-400">/ <span id="kpiTotalCams">3</span> Online</span>
+                        </div>
+                        <span class="text-[11px] text-emerald-400/80 font-medium">✓ 0ms Bufferless RTSP Capture</span>
+                    </div>
+
+                    <!-- KPI 4: Unknown Visitors -->
+                    <div class="saas-card p-4">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-slate-400">Unknown Faces</span>
+                            <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-shield-halved"></i>
+                            </div>
+                        </div>
+                        <div class="flex items-baseline space-x-2 mb-1">
+                            <span id="kpiUnknownCount" class="text-2xl font-bold text-amber-400 tracking-tight">0</span>
+                            <span class="text-xs text-slate-400">Detected</span>
+                        </div>
+                        <span class="text-[11px] text-slate-400">Auto-captured for review</span>
+                    </div>
+
+                    <!-- KPI 5: Face Mask Alerts -->
+                    <div class="saas-card p-4 border border-rose-500/20 bg-rose-500/5">
+                        <div class="flex items-center justify-between mb-3">
+                            <span class="text-xs font-medium text-rose-300">Face Mask Alerts</span>
+                            <div class="w-8 h-8 rounded-lg bg-rose-500/20 text-rose-400 flex items-center justify-center text-sm">
+                                <i class="fa-solid fa-head-side-mask"></i>
+                            </div>
+                        </div>
+                        <div class="flex items-baseline space-x-2 mb-1">
+                            <span id="kpiAlertCount" class="text-2xl font-bold text-rose-400 tracking-tight">0</span>
+                            <span class="text-xs text-slate-400">Security Flags</span>
+                        </div>
+                        <span class="text-[11px] text-slate-400" id="kpiAlertSubtext">0 Mask Alerts</span>
+                    </div>
+                </div>
+
+                <!-- Two-Column Overview Section (No live video on dashboard, clean executive SaaS view) -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Left: Surveillance Fleet Hub & Unknown Visitors Preview (7 cols) -->
+                    <div class="lg:col-span-7 space-y-5">
+                        <!-- Surveillance Fleet Hub Card -->
+                        <div class="saas-card p-5 space-y-4">
+                            <div class="flex items-center justify-between">
+                                <div class="flex items-center space-x-3">
+                                    <div class="w-10 h-10 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center text-lg">
+                                        <i class="fa-solid fa-video"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-sm text-white">Surveillance System Hub</h3>
+                                        <p class="text-xs text-slate-400">Live camera feeds are separated into the dedicated Surveillance section</p>
+                                    </div>
+                                </div>
+                                <button onclick="switchTab('cameras')" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow-md shadow-indigo-600/25 transition flex items-center space-x-2">
+                                    <span>Open Live Cameras</span>
+                                    <i class="fa-solid fa-arrow-right text-[10px]"></i>
+                                </button>
+                            </div>
+
+                            <!-- Camera Status Fleet List -->
+                            <div id="dashboardCameraFleetList" class="space-y-2.5 pt-2 border-t border-slate-800/80">
+                                <!-- Populated dynamically without opening video streams -->
+                            </div>
+                        </div>
+
+                        <!-- Recent Unknown Visitors Alert Card -->
+                        <div class="saas-card p-5 space-y-4">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <h3 class="font-bold text-sm text-white flex items-center space-x-2">
+                                        <span>Recent Unrecognized Visitors</span>
+                                        <span id="overviewUnknownBadge" class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-400 border border-amber-500/30">0</span>
+                                    </h3>
+                                    <p class="text-xs text-slate-400">Faces detected by cameras that do not match registered staff</p>
+                                </div>
+                                <button onclick="switchTab('unknown')" class="text-xs text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1">
+                                    <span>Manage All Visitors</span>
+                                    <i class="fa-solid fa-arrow-right text-[10px]"></i>
+                                </button>
+                            </div>
+                            <div id="dashboardUnknownPreview" class="space-y-2">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Live Activity Stream Ticker (5 cols) -->
+                    <div class="lg:col-span-5 space-y-4">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <h3 class="font-bold text-sm text-white">Live Activity Stream</h3>
+                                <p class="text-xs text-slate-400">Real-time attendance & check-in events</p>
+                            </div>
+                            <button onclick="switchTab('attendance')" class="text-xs text-indigo-400 hover:text-indigo-300 font-medium flex items-center space-x-1">
+                                <span>Full Ledger</span>
+                                <i class="fa-solid fa-arrow-right text-[10px]"></i>
+                            </button>
+                        </div>
+                        <div class="saas-card p-3">
+                            <div id="liveActivityStream" class="space-y-2.5 max-h-[520px] overflow-y-auto pr-1">
+                                <!-- Populated dynamically -->
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 2: LIVE SURVEILLANCE FEEDS (DEDICATED SECTION WITH EXTRA LARGE SCREENS) -->
+            <section id="tab-cameras" class="tab-content hidden space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                    <div>
+                        <h2 class="text-lg font-bold text-white flex items-center space-x-2.5">
+                            <i class="fa-solid fa-video text-indigo-400"></i>
+                            <span>Live Surveillance Monitors</span>
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">Dedicated NVR Mode</span>
+                        </h2>
+                        <p class="text-xs text-slate-400">Real-time surveillance feeds with AI facial identification & tracking</p>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <!-- Screen Layout Switcher -->
+                        <div class="flex items-center bg-slate-900 border border-slate-800 rounded-lg p-0.5 text-xs">
+                            <button id="viewBtnLarge" onclick="setCameraLayout('large')" class="px-3 py-1.5 rounded-md text-white bg-indigo-600 font-medium transition flex items-center space-x-1.5" title="Large Dual Screen View">
+                                <i class="fa-solid fa-table-columns"></i>
+                                <span class="hidden md:inline">Large View</span>
+                            </button>
+                            <button id="viewBtnSingle" onclick="setCameraLayout('single')" class="px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition flex items-center space-x-1.5" title="Single Theater View">
+                                <i class="fa-solid fa-square"></i>
+                                <span class="hidden md:inline">Single Focus</span>
+                            </button>
+                            <button id="viewBtnGrid" onclick="setCameraLayout('grid')" class="px-3 py-1.5 rounded-md text-slate-400 hover:text-white transition flex items-center space-x-1.5" title="Quad Grid View">
+                                <i class="fa-solid fa-grip"></i>
+                                <span class="hidden md:inline">Quad Grid</span>
+                            </button>
+                        </div>
+
+                        <button onclick="refreshAllStreams()" class="text-xs px-3 py-1.5 bg-slate-900 hover:bg-slate-800 text-slate-300 rounded-lg border border-slate-800 transition flex items-center space-x-1.5 shadow-sm">
+                            <i class="fa-solid fa-rotate-right text-slate-400"></i>
+                            <span>Reload Feeds</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Camera Grid (Large View by Default: 1 col on mobile, 2 large columns on desktop) -->
+                <div id="cameraGrid" class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+                    <!-- Populated dynamically with large camera video monitors -->
+                </div>
+            </section>
+
+            <!-- TAB 3: ATTENDANCE RECORDS -->
+            <section id="tab-attendance" class="tab-content hidden space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-bold text-white">Attendance Activity Ledger</h2>
+                        <p class="text-xs text-slate-400">Real-time attendance logs with facial snapshot verification</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <input type="date" id="filterDate" onchange="loadAttendanceLogs()" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        <div class="relative">
+                            <input type="text" id="searchAttendance" oninput="debounceSearchAttendance()" placeholder="Search staff or ID..." class="bg-slate-900 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 w-44">
+                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2.5 text-slate-500 text-xs"></i>
+                        </div>
+                        <button onclick="exportCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-medium shadow-md shadow-emerald-600/20 transition flex items-center space-x-1.5">
+                            <i class="fa-solid fa-file-excel"></i>
+                            <span>Export CSV</span>
+                        </button>
+                        <button onclick="loadAttendanceLogs()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs px-3 py-1.5 rounded-lg border border-slate-800 transition">
+                            <i class="fa-solid fa-arrow-rotate-right"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Attendance Table -->
+                <div class="saas-card overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-slate-300">
+                            <thead class="bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                                <tr>
+                                    <th scope="col" class="px-5 py-3.5">Snapshot</th>
+                                    <th scope="col" class="px-5 py-3.5">Employee</th>
+                                    <th scope="col" class="px-5 py-3.5">Employee ID</th>
+                                    <th scope="col" class="px-5 py-3.5">Gate / Location</th>
+                                    <th scope="col" class="px-5 py-3.5">Covering</th>
+                                    <th scope="col" class="px-5 py-3.5">Date</th>
+                                    <th scope="col" class="px-5 py-3.5">Time</th>
+                                    <th scope="col" class="px-5 py-3.5">Confidence</th>
+                                    <th scope="col" class="px-5 py-3.5">Status</th>
+                                    <th scope="col" class="px-5 py-3.5 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="attendanceTableBody" class="divide-y divide-slate-800/80 text-xs font-normal">
+                                <tr>
+                                    <td colspan="10" class="text-center py-12 text-slate-500">
+                                        <i class="fa-solid fa-spinner fa-spin text-indigo-500 text-2xl mb-2"></i>
+                                        <p>Loading attendance records...</p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB: SURVEILLANCE EVENTS (PASSAGE & RE-DETECTIONS) -->
+            <section id="tab-events" class="tab-content hidden space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-bold text-white flex items-center space-x-2">
+                            <span>Surveillance Events Log</span>
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Passages & Re-Entries</span>
+                        </h2>
+                        <p class="text-xs text-slate-400">Chronological history of all movements and camera re-detections (10+ min intervals)</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <input type="date" id="filterEventsDate" onchange="loadDetectionEvents()" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        <div class="relative">
+                            <input type="text" id="searchEvents" oninput="debounceSearchEvents()" placeholder="Search staff, ID or camera..." class="bg-slate-900 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 w-48">
+                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2.5 text-slate-500 text-xs"></i>
+                        </div>
+                        <button onclick="exportEventsCSV()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-medium shadow-md shadow-indigo-600/20 transition flex items-center space-x-1.5">
+                            <i class="fa-solid fa-file-excel"></i>
+                            <span>Export CSV</span>
+                        </button>
+                        <button onclick="loadDetectionEvents()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs px-3 py-1.5 rounded-lg border border-slate-800 transition">
+                            <i class="fa-solid fa-arrow-rotate-right"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Events Table -->
+                <div class="saas-card overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-slate-300">
+                            <thead class="bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
+                                <tr>
+                                    <th scope="col" class="px-5 py-3.5">Snapshot</th>
+                                    <th scope="col" class="px-5 py-3.5">Subject</th>
+                                    <th scope="col" class="px-5 py-3.5">ID / Tag</th>
+                                    <th scope="col" class="px-5 py-3.5">Camera / Location</th>
+                                    <th scope="col" class="px-5 py-3.5">Event Type</th>
+                                    <th scope="col" class="px-5 py-3.5">Covering</th>
+                                    <th scope="col" class="px-5 py-3.5">Date</th>
+                                    <th scope="col" class="px-5 py-3.5">Time</th>
+                                    <th scope="col" class="px-5 py-3.5">Confidence</th>
+                                    <th scope="col" class="px-5 py-3.5 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody id="eventsTableBody" class="divide-y divide-slate-800/80 text-xs font-normal">
+                                <tr>
+                                    <td colspan="10" class="text-center py-12 text-slate-500">
+                                        <i class="fa-solid fa-spinner fa-spin text-indigo-500 text-2xl mb-2"></i>
+                                        <p>Loading surveillance events...</p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB 4: UNKNOWN FACES -->
+            <section id="tab-unknown" class="tab-content hidden space-y-5">
+                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div>
+                        <h2 class="text-base font-bold text-white flex items-center space-x-2">
+                            <span>Unrecognized Visitors</span>
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">Security Review</span>
+                        </h2>
+                        <p class="text-xs text-slate-400">Captured face crops from surveillance points that did not match enrolled staff</p>
+                    </div>
+                    <div class="flex items-center space-x-3">
+                        <select id="filterUnknownCovering" onchange="loadUnknownFaces()" class="bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                            <option value="">All Visitors</option>
+                            <option value="alert">Security Alerts Only</option>
+                            <option value="mask">Masks Only</option>
+                        </select>
+                        <input type="date" id="filterUnknownDate" onchange="loadUnknownFaces()" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        <button onclick="loadUnknownFaces()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs px-3 py-1.5 rounded-lg border border-slate-800 transition">
+                            <i class="fa-solid fa-arrow-rotate-right"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Unknown Faces Grid -->
+                <div id="unknownFacesGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                    <!-- Populated dynamically -->
+                </div>
+            </section>
+
+            <!-- TAB 5: STAFF DIRECTORY -->
+            <section id="tab-employees" class="tab-content hidden space-y-5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h2 class="text-base font-bold text-white">Registered Staff Directory</h2>
+                        <p class="text-xs text-slate-400">Employees enrolled with multi-angle facial embeddings</p>
+                    </div>
+                    <button onclick="openEnrollModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 py-2 rounded-lg font-medium shadow-md shadow-indigo-600/30 transition flex items-center space-x-2">
+                        <i class="fa-solid fa-user-plus"></i>
+                        <span>Enroll New Staff</span>
+                    </button>
+                </div>
+
+                <div id="employeesGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <!-- Populated dynamically -->
+                </div>
+            </section>
+
+            <!-- TAB 6: SETTINGS & RTSP CONFIG -->
+            <section id="tab-settings" class="tab-content hidden space-y-6">
+                <div class="max-w-4xl mx-auto space-y-6">
+                    <!-- Camera Configuration Card -->
+                    <div class="saas-card p-6">
+                        <h3 class="text-sm font-bold text-white mb-1 flex items-center space-x-2">
+                            <i class="fa-solid fa-video text-indigo-400"></i>
+                            <span>Surveillance Camera Feeds Setup</span>
+                        </h3>
+                        <p class="text-xs text-slate-400 mb-5">
+                            Connect up to 3 cameras. <strong>Critical for high FPS on CPU:</strong> always configure the camera's <code class="text-indigo-300 bg-indigo-950/60 px-1 py-0.5 rounded">subtype=1</code> sub-stream rather than 4K main streams!
+                        </p>
+                        <div id="cameraConfigList" class="space-y-4">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+
+                    <!-- AI Tuning Card -->
+                    <div class="saas-card p-6">
+                        <h3 class="text-sm font-bold text-white mb-1 flex items-center space-x-2">
+                            <i class="fa-solid fa-microchip text-cyan-400"></i>
+                            <span>AI Recognition & Attendance Parameters</span>
+                        </h3>
+                        <p class="text-xs text-slate-400 mb-5">Fine-tune detection threshold and anti-duplicate cooldown duration.</p>
+
+                        <form id="settingsForm" onsubmit="saveSettings(event)" class="space-y-5">
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Detection Score Threshold</label>
+                                    <input type="number" id="cfgDetectorThresh" step="0.05" min="0.5" max="0.99" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                    <span class="text-[11px] text-slate-500">Default: 0.80. Prevents false positive noise.</span>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Cosine Similarity Match</label>
+                                    <input type="number" id="cfgCosineThresh" step="0.01" min="0.2" max="0.8" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                    <span class="text-[11px] text-slate-500">Default: 0.40. Higher = stricter identity match.</span>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Cooldown (Minutes)</label>
+                                    <input type="number" id="cfgCooldown" min="1" max="1440" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                    <span class="text-[11px] text-slate-500">Prevents repeated duplicate logs.</span>
+                                </div>
+                            </div>
+
+                            <div class="pt-2 flex justify-end">
+                                <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-5 py-2.5 rounded-lg font-medium transition shadow-md shadow-indigo-600/20">
+                                    Save System Parameters
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Supabase Cloud Sync Card -->
+                    <div class="saas-card p-6 space-y-5">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800/80 pb-4">
+                            <div>
+                                <h3 class="text-sm font-bold text-white mb-1 flex items-center space-x-2">
+                                    <i class="fa-solid fa-cloud text-emerald-400"></i>
+                                    <span>Supabase Cloud Database Synchronization</span>
+                                    <span id="supabaseStatusBadge" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">Not Configured</span>
+                                </h3>
+                                <p class="text-xs text-slate-400">
+                                    Offline-First: All attendance is saved locally in SQLite immediately. When internet is stable, records are automatically synchronized to Supabase.
+                                </p>
+                            </div>
+
+                            <div class="flex items-center space-x-2.5 shrink-0">
+                                <button type="button" onclick="testSupabaseConnection()" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs border border-slate-700 transition flex items-center space-x-1.5">
+                                    <i class="fa-solid fa-plug text-[11px] text-slate-400"></i>
+                                    <span>Test Connection</span>
+                                </button>
+                                <button type="button" onclick="triggerManualSync()" id="btnSyncNow" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-md shadow-emerald-600/20 transition flex items-center space-x-1.5">
+                                    <i class="fa-solid fa-rotate text-[11px]"></i>
+                                    <span>Sync Now</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Sync Metrics Summary -->
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-950/60 border border-slate-800/80 rounded-xl p-3.5 text-xs">
+                            <div>
+                                <span class="text-slate-400 text-[11px] block mb-0.5">Cloud Connection</span>
+                                <span id="syncStatusDesc" class="font-semibold text-slate-300 flex items-center space-x-1.5">
+                                    <span class="w-2 h-2 rounded-full bg-slate-500"></span>
+                                    <span>Not Configured</span>
+                                </span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 text-[11px] block mb-0.5">Pending Offline Records</span>
+                                <span id="syncPendingCount" class="font-mono font-bold text-amber-400 text-sm">0 records</span>
+                            </div>
+                            <div>
+                                <span class="text-slate-400 text-[11px] block mb-0.5">Last Successful Sync</span>
+                                <span id="syncLastTime" class="font-mono text-slate-300">Never</span>
+                            </div>
+                        </div>
+
+                        <!-- Supabase Config Form -->
+                        <form id="supabaseForm" onsubmit="saveSupabaseConfig(event)" class="space-y-4">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Supabase Project URL</label>
+                                    <input type="url" id="cfgSupabaseUrl" placeholder="https://your-project.supabase.co" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                                    <span class="text-[11px] text-slate-500">Found in Supabase Project Settings -> API.</span>
+                                </div>
+
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Supabase API Key (Anon / Service Role)</label>
+                                    <div class="relative">
+                                        <input type="password" id="cfgSupabaseKey" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." class="w-full bg-slate-950 border border-slate-800 rounded-lg pl-3 pr-10 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono">
+                                        <button type="button" onclick="toggleSupabaseKeyVisibility()" class="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300 text-xs">
+                                            <i id="keyVisibilityIcon" class="fa-solid fa-eye"></i>
+                                        </button>
+                                    </div>
+                                    <span class="text-[11px] text-slate-500">Anon public key or service role key.</span>
+                                </div>
+                            </div>
+
+                            <div class="flex items-center space-x-3 pt-1">
+                                <label class="relative inline-flex items-center cursor-pointer">
+                                    <input type="checkbox" id="cfgSupabaseSyncEnabled" class="sr-only peer" checked>
+                                    <div class="w-9 h-5 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
+                                </label>
+                                <span class="text-xs text-slate-300 font-medium">Enable Automatic Background Synchronization (runs every 30s when online)</span>
+                            </div>
+
+                            <!-- Connection Test Result Banner -->
+                            <div id="supabaseTestResult" class="hidden p-3 rounded-lg text-xs font-medium"></div>
+
+                            <!-- Schema instruction tip -->
+                            <div class="p-3 bg-indigo-950/30 border border-indigo-500/20 rounded-xl text-xs text-indigo-200 flex items-start space-x-2.5">
+                                <i class="fa-solid fa-circle-info text-indigo-400 mt-0.5"></i>
+                                <div class="space-y-1">
+                                    <p class="font-semibold text-white">Database Setup in Supabase:</p>
+                                    <p class="text-slate-300 text-[11px]">
+                                        Make sure you have created the tables in your Supabase project. A ready-to-run SQL script is saved in your project root as <code class="text-emerald-400 bg-slate-900 px-1 py-0.5 rounded font-mono">supabase_schema.sql</code>. Copy its contents into the Supabase <strong>SQL Editor</strong> and click <strong>Run</strong>.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div class="pt-2 flex justify-end">
+                                <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-5 py-2.5 rounded-lg font-medium transition shadow-md shadow-emerald-600/20">
+                                    Save Supabase Credentials & Connect
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- CARD: SECURITY & ADMIN ACCOUNT -->
+                    <div class="saas-card p-6 space-y-4">
+                        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                            <div>
+                                <h3 class="font-bold text-sm text-white flex items-center space-x-2">
+                                    <i class="fa-solid fa-shield-halved text-indigo-400"></i>
+                                    <span>Administrator Password & Security</span>
+                                </h3>
+                                <p class="text-xs text-slate-400 mt-0.5">Update authentication password for the VisionAttend system console.</p>
+                            </div>
+                            <span class="px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
+                                PBKDF2-SHA256
+                            </span>
+                        </div>
+
+                        <form id="changePasswordForm" onsubmit="handleChangePassword(event)" class="space-y-4">
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">Current Password</label>
+                                    <input type="password" id="currentPassword" required placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                </div>
+                                <div>
+                                    <label class="block text-xs font-semibold text-slate-300 mb-1">New Password (min 6 characters)</label>
+                                    <input type="password" id="newPassword" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                </div>
+                            </div>
+                            <div class="flex justify-end">
+                                <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-5 py-2.5 rounded-lg font-medium transition shadow-md shadow-indigo-600/20">
+                                    Update Password
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- CARD: SYSTEM ACCOUNTS & ROLE MANAGEMENT (Visible to Super Admin) -->
+                    <div id="adminUserManagementCard" class="saas-card p-6 space-y-4">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-800 pb-3">
+                            <div>
+                                <h3 class="font-bold text-sm text-white flex items-center space-x-2">
+                                    <i class="fa-solid fa-users-gear text-indigo-400"></i>
+                                    <span>System Accounts & Role Management</span>
+                                </h3>
+                                <p class="text-xs text-slate-400 mt-0.5">Manage Super Administrators, HR Managers, and Employee Portal accounts.</p>
+                            </div>
+                            <button type="button" onclick="openCreateHrModal()" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-3.5 py-2 rounded-lg font-medium transition shadow-md shadow-indigo-600/20 flex items-center space-x-1.5 shrink-0">
+                                <i class="fa-solid fa-user-plus text-xs"></i>
+                                <span>Create HR Account</span>
+                            </button>
+                        </div>
+
+                        <!-- Users Table -->
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse">
+                                <thead>
+                                    <tr class="border-b border-slate-800 text-[11px] font-mono uppercase text-slate-400">
+                                        <th class="py-2.5 px-3">Username</th>
+                                        <th class="py-2.5 px-3">Role</th>
+                                        <th class="py-2.5 px-3">Full Name</th>
+                                        <th class="py-2.5 px-3">Linked Staff ID</th>
+                                        <th class="py-2.5 px-3">Created</th>
+                                        <th class="py-2.5 px-3 text-right">Action</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="systemUsersTableBody" class="divide-y divide-slate-800/60 text-xs">
+                                    <tr>
+                                        <td colspan="6" class="py-6 text-center text-slate-500">
+                                            <i class="fa-solid fa-spinner fa-spin mr-1.5"></i> Loading accounts...
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+</div> <!-- /#appRoot -->
+
+    <!-- MODAL: ENROLL STAFF -->
+    <div id="enrollModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <button onclick="closeEnrollModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="text-base font-bold text-white mb-0.5 flex items-center space-x-2">
+                <i class="fa-solid fa-user-plus text-indigo-400"></i>
+                <span>Enroll New Staff Member</span>
+            </h3>
+            <p class="text-xs text-slate-400 mb-4">Upload up to 10–15 face angles (frontal, left 30°, right 30°, smile, neutral) for maximum recognition accuracy.</p>
+
+            <form id="enrollForm" onsubmit="submitEnrollment(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+                    <input type="text" id="enrollName" required placeholder="e.g. Alex Morgan" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Employee ID</label>
+                        <input type="text" id="enrollEmpId" required placeholder="e.g. EMP-101" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 uppercase">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-medium text-slate-300 mb-1">Department</label>
+                        <input type="text" id="enrollDept" placeholder="e.g. Engineering" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+                </div>
+
+                <div>
+                    <div class="flex items-center justify-between mb-1.5">
+                        <label class="block text-xs font-medium text-slate-300">Face Photo Samples (1 to 15 images)</label>
+                        <div class="flex items-center space-x-1.5">
+                            <button type="button" onclick="setPhotoSource('upload')" id="srcBtn-upload" class="px-2.5 py-0.5 rounded text-[11px] font-medium bg-indigo-600 text-white transition">
+                                <i class="fa-solid fa-upload mr-1"></i> Upload
+                            </button>
+                            <button type="button" onclick="setPhotoSource('webcam')" id="srcBtn-webcam" class="px-2.5 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-300 hover:text-white transition">
+                                <i class="fa-solid fa-camera mr-1"></i> Webcam
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Upload Input -->
+                    <div id="uploadInputSection">
+                        <input type="file" id="enrollPhoto" accept="image/*" multiple onchange="previewEnrollImages(event)" class="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600/30 file:text-indigo-300 hover:file:bg-indigo-600/50">
+                        <p class="text-[11px] text-slate-500 mt-1">Select between 1 to 15 photos. Smartphone photos auto-rotate.</p>
+                        <div class="mt-2 p-2 rounded-lg bg-indigo-950/40 border border-indigo-800/40 text-[11px] text-indigo-300 flex items-start space-x-2">
+                            <i class="fa-solid fa-head-side-mask text-indigo-400 mt-0.5"></i>
+                            <span><strong>Tip for Mask Flexibility:</strong> For employees who sometimes wear a mask and sometimes do not, upload samples with and without a mask so the system accurately recognizes them in both situations.</span>
+                        </div>
+                    </div>
+
+                    <!-- Webcam Section -->
+                    <div id="webcamSection" class="hidden flex-col items-center">
+                        <div class="w-full h-40 bg-black rounded-xl overflow-hidden relative border border-slate-700 mb-2">
+                            <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                            <div class="absolute inset-0 border-2 border-dashed border-indigo-400/50 rounded-xl pointer-events-none m-3"></div>
+                        </div>
+                        <button type="button" onclick="captureFromWebcam()" class="w-full bg-slate-800 hover:bg-slate-700 text-xs py-1.5 rounded-lg border border-slate-600 text-white flex items-center justify-center space-x-1.5">
+                            <i class="fa-solid fa-camera text-indigo-400"></i>
+                            <span>Snap Photo Sample</span>
+                        </button>
+                        <p class="text-[10px] text-slate-500 mt-1 text-center">Click multiple times while turning your head slightly to capture up to 15 different angles.</p>
+                    </div>
+
+                    <!-- Previews Gallery -->
+                    <div id="imagePreviewContainer" class="mt-3 hidden">
+                        <div class="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                            <span>Ready Samples: <strong id="previewCountBadge" class="text-white">0</strong> / 15</span>
+                            <button type="button" onclick="clearSelectedPhotos()" class="text-rose-400 hover:underline">Clear All</button>
+                        </div>
+                        <div id="imagePreviewGallery" class="flex flex-wrap gap-2 max-h-36 overflow-y-auto p-2 bg-slate-950/60 rounded-xl border border-slate-800"></div>
+                    </div>
+                </div>
+
+                <!-- Optional Portal Login Credentials for Employee -->
+                <div class="border-t border-slate-800/80 pt-3">
+                    <label class="flex items-center space-x-2 cursor-pointer mb-2">
+                        <input type="checkbox" id="enrollEnableLogin" onchange="toggleEnrollLoginFields()" class="rounded bg-slate-950 border-slate-800 text-indigo-600 focus:ring-0">
+                        <span class="text-xs font-semibold text-indigo-400"><i class="fa-solid fa-key text-[10px] mr-1"></i>Create Employee Self-Service Portal Login</span>
+                    </label>
+                    <div id="enrollLoginFields" class="hidden grid grid-cols-2 gap-3 p-3 bg-slate-950/70 border border-slate-800 rounded-xl">
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-400 mb-1">Portal Username</label>
+                            <input type="text" id="enrollLoginUsername" placeholder="e.g. john.doe" class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 lowercase">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-medium text-slate-400 mb-1">Password (min 6 chars)</label>
+                            <input type="password" id="enrollLoginPassword" placeholder="••••••••" class="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        </div>
+                    </div>
+                </div>
+
+                <div id="enrollError" class="text-xs text-rose-400 hidden bg-rose-500/10 border border-rose-500/30 p-2.5 rounded-lg"></div>
+
+                <div class="pt-2 flex justify-end space-x-2">
+                    <button type="button" onclick="closeEnrollModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-lg">Cancel</button>
+                    <button type="submit" id="enrollSubmitBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-5 py-2 rounded-lg font-medium transition shadow-md shadow-indigo-600/20 flex items-center space-x-1.5">
+                        <span id="enrollBtnText">Enroll Face</span>
+                        <i id="enrollSpinner" class="fa-solid fa-spinner fa-spin hidden"></i>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: MANAGE EMPLOYEE FACE ANGLES -->
+    <div id="manageFacesModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 shadow-2xl relative">
+            <button onclick="closeManageFacesModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="text-base font-bold text-white mb-0.5 flex items-center space-x-2">
+                <i class="fa-solid fa-camera-rotate text-indigo-400"></i>
+                <span id="manageFacesTitle">Face Profiles</span>
+            </h3>
+            <p class="text-xs text-slate-400 mb-4" id="manageFacesSubtitle">View enrolled face angles or add new ones (limit of up to 15 angles per staff member).</p>
+
+            <!-- Current Enrolled Faces Gallery -->
+            <div class="mb-5">
+                <div class="flex items-center justify-between mb-2">
+                    <label class="block text-xs font-semibold text-slate-300">Enrolled Face Samples</label>
+                    <span id="manageFacesCountBadge" class="text-[11px] font-mono text-indigo-400 font-semibold">0 / 15 faces</span>
+                </div>
+                <div id="manageFacesGallery" class="grid grid-cols-3 sm:grid-cols-5 gap-2.5 max-h-56 overflow-y-auto p-2 bg-slate-950/70 rounded-xl border border-slate-800"></div>
+            </div>
+
+            <!-- Add More Faces Section -->
+            <div class="border-t border-slate-800 pt-4">
+                <label class="block text-xs font-semibold text-slate-300 mb-2">Upload Additional Angles (Max 15 Total)</label>
+                <div class="flex items-center space-x-2 mb-2">
+                    <input type="file" id="extraFacesInput" accept="image/*" multiple class="w-full text-xs text-slate-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-600/30 file:text-indigo-300 hover:file:bg-indigo-600/50">
+                    <button type="button" onclick="uploadExtraFaces()" id="extraFacesUploadBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-4 py-2 rounded-lg font-medium whitespace-nowrap shadow transition">
+                        <span>Upload</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL: CREATE HR ACCOUNT -->
+    <div id="createHrModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <button onclick="closeCreateHrModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="text-base font-bold text-white mb-1 flex items-center space-x-2">
+                <i class="fa-solid fa-user-shield text-indigo-400"></i>
+                <span>Create HR Manager Account</span>
+            </h3>
+            <p class="text-xs text-slate-400 mb-4">HR Managers can monitor live cameras, view attendance ledgers, and manage employee face enrollments.</p>
+
+            <form id="createHrForm" onsubmit="handleCreateHr(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Full Name</label>
+                    <input type="text" id="hrFullName" required placeholder="e.g. Sarah Khan" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Username</label>
+                    <input type="text" id="hrUsername" required placeholder="e.g. sarah.hr" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 lowercase">
+                </div>
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Password (min 6 characters)</label>
+                    <input type="password" id="hrPassword" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                </div>
+
+                <div id="hrModalError" class="text-xs text-rose-400 hidden bg-rose-500/10 border border-rose-500/30 p-2.5 rounded-lg"></div>
+
+                <div class="pt-2 flex justify-end space-x-2">
+                    <button type="button" onclick="closeCreateHrModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-lg">Cancel</button>
+                    <button type="submit" id="createHrSubmitBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-5 py-2 rounded-lg font-medium transition shadow-md shadow-indigo-600/20 flex items-center space-x-1.5">
+                        <span>Create HR Account</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: SET EMPLOYEE LOGIN CREDENTIALS -->
+    <div id="setEmployeeLoginModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <button onclick="closeSetEmployeeLoginModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="text-base font-bold text-white mb-1 flex items-center space-x-2">
+                <i class="fa-solid fa-key text-indigo-400"></i>
+                <span>Set Employee Portal Login</span>
+            </h3>
+            <p class="text-xs text-slate-400 mb-4" id="setEmpLoginSubtitle">Assign or update login credentials for employee attendance self-service.</p>
+
+            <form id="setEmployeeLoginForm" onsubmit="handleSetEmployeeLogin(event)" class="space-y-4">
+                <input type="hidden" id="setEmpTargetId">
+                <div class="p-3 bg-slate-950 border border-slate-800 rounded-xl flex items-center justify-between text-xs">
+                    <div>
+                        <div class="font-bold text-white" id="setEmpTargetName">--</div>
+                        <div class="text-[11px] text-slate-400 font-mono" id="setEmpTargetDisplayId">--</div>
+                    </div>
+                    <span class="px-2 py-0.5 rounded text-[10px] font-mono bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">Staff Member</span>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">Username</label>
+                    <input type="text" id="setEmpUsername" required placeholder="e.g. employee.username" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500 lowercase">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1">New Password (min 6 characters)</label>
+                    <input type="password" id="setEmpPassword" required minlength="6" placeholder="••••••••" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                </div>
+
+                <div id="setEmpError" class="text-xs text-rose-400 hidden bg-rose-500/10 border border-rose-500/30 p-2.5 rounded-lg"></div>
+
+                <div class="pt-2 flex justify-end space-x-2">
+                    <button type="button" onclick="closeSetEmployeeLoginModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-lg">Cancel</button>
+                    <button type="submit" id="setEmpSubmitBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-5 py-2 rounded-lg font-medium transition shadow-md shadow-indigo-600/20">
+                        <span>Save Credentials</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: ASSIGN UNKNOWN SNAPSHOT TO EXISTING STAFF -->
+    <div id="assignUnknownModal" class="fixed inset-0 bg-black/85 backdrop-blur-md z-50 flex items-center justify-center hidden p-4">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md p-6 shadow-2xl relative">
+            <button onclick="closeAssignUnknownModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h3 class="text-base font-bold text-white mb-1 flex items-center space-x-2">
+                <i class="fa-solid fa-user-check text-indigo-400"></i>
+                <span>Add Angle to Registered Staff</span>
+            </h3>
+            <p class="text-xs text-slate-400 mb-4">Enroll this CCTV camera angle into an existing staff profile so the AI instantly recognizes them in this attire/angle.</p>
+
+            <div class="flex items-center space-x-3 p-3 bg-slate-950/60 rounded-xl border border-slate-800 mb-4">
+                <img id="assignUnknownPreviewImg" src="" class="w-14 h-14 rounded-lg object-cover border border-indigo-500/40" alt="Snapshot">
+                <div class="text-xs text-slate-300">
+                    <div class="font-bold text-white">CCTV Snapshot</div>
+                    <div class="text-[11px] text-slate-400">Learns this angle, lighting & mask</div>
+                </div>
+            </div>
+
+            <form onsubmit="handleAssignUnknown(event)" class="space-y-4">
+                <input type="hidden" id="assignUnknownTargetId">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-300 mb-1.5">Select Registered Staff Member</label>
+                    <select id="assignUnknownEmployeeSelect" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                        <!-- Populated dynamically -->
+                    </select>
+                </div>
+
+                <div id="assignUnknownError" class="text-xs text-rose-400 hidden bg-rose-500/10 border border-rose-500/30 p-2.5 rounded-lg"></div>
+
+                <div class="pt-2 flex justify-end space-x-2">
+                    <button type="button" onclick="closeAssignUnknownModal()" class="px-4 py-2 text-xs font-medium text-slate-400 hover:text-white rounded-lg">Cancel</button>
+                    <button type="submit" id="assignUnknownSubmitBtn" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs px-5 py-2 rounded-lg font-medium transition shadow-md shadow-indigo-600/20 flex items-center space-x-1.5">
+                        <span>Save to Staff Profile</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: SNAPSHOT IMAGE VIEWER -->
+    <div id="snapshotViewModal" class="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center hidden p-4" onclick="closeSnapshotModal()">
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full p-4 relative" onclick="event.stopPropagation()">
+            <button onclick="closeSnapshotModal()" class="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <i class="fa-solid fa-xmark text-lg"></i>
+            </button>
+            <h4 id="snapshotModalTitle" class="text-sm font-bold text-white mb-2">Surveillance Snapshot</h4>
+            <div class="w-full h-80 bg-black rounded-xl overflow-hidden flex items-center justify-center border border-slate-800">
+                <img id="snapshotModalImg" src="" class="max-w-full max-h-full object-contain" alt="Snapshot">
+            </div>
+            <p id="snapshotModalDetails" class="text-[11px] text-slate-400 mt-2 font-mono"></p>
+        </div>
+    </div>
+
+    <!-- Toast Notification container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+    <script src="/static/app.js?v=2.6.0"></script>
+</body>
+</html>

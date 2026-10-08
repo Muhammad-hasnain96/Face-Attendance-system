@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Logs & temp
+*.log
+.system_generated/
+scratch/
+
+# Temporary debug scripts and test captures
+debug_*.py
+test_chunk.js
+cam1_test.jpg
+cam2_test.jpg
+resized_cam1_test.jpg
+resized_cam2_test.jpg
+data/*.jpg
+data/vision_attend.db
+
+# Local database and private camera snapshots
+# (Uncomment below if you want to keep employee data off GitHub)
+data/attendance.db
+data/snapshots/*
+!data/snapshots/.gitkeep
+data/unknown/*
+!data/unknown/.gitkeep
+data/faces/*
+!data/faces/.gitkeep

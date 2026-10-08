@@ -1,0 +1,363 @@
+import hashlib
+import secrets
+from datetime import datetime, timedelta
+from typing import Optional, Tuple, Dict, Any, List
+from backend.database import get_connection
+
+
+def hash_password(password: str, salt: Optional[str] = None) -> Tuple[str, str]:
+    """Hashes password with PBKDF2-HMAC-SHA256 and 120,000 rounds."""
+    if not salt:
+        salt = secrets.token_hex(16)
+    hashed = hashlib.pbkdf2_hmac(
+        'sha256',
+        password.encode('utf-8'),
+        salt.encode('utf-8'),
+        120_000
+    ).hex()
+    return hashed, salt
+
+
+def verify_password(password: str, salt: str, expected_hash: str) -> bool:
+    """Verifies a plain-text password against stored salt and hash."""
+    hashed, _ = hash_password(password, salt)
+    return secrets.compare_digest(hashed, expected_hash)
+
+
+def init_auth_tables():
+    """Initializes users and sessions tables in SQLite with role-based access control."""
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        password_hash TEXT NOT NULL,
+        salt TEXT NOT NULL,
+        role TEXT DEFAULT 'admin',
+        full_name TEXT DEFAULT 'Administrator',
+        employee_id TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS user_sessions (
+        token TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        role TEXT DEFAULT 'admin',
+        employee_id TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        expires_at TIMESTAMP NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
+    # Migrations for existing databases
+    try:
+        cursor.execute("ALTER TABLE users ADD COLUMN employee_id TEXT DEFAULT NULL")
+    except Exception:
+        pass
+
+    try:
+        cursor.execute("ALTER TABLE user_sessions ADD COLUMN employee_id TEXT DEFAULT NULL")
+    except Exception:
+        pass
+
+    conn.commit()
+    conn.close()
+
+    ensure_default_admin()
+
+
+def ensure_default_admin():
+    """Ensures at least one default administrator account exists (admin / admin123)."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+    user = cursor.fetchone()
+
+    if not user:
+        p_hash, salt = hash_password("admin123")
+        cursor.execute("""
+        INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
+        VALUES (?, ?, ?, ?, ?, NULL)
+        """, ("admin", p_hash, salt, "admin", "System Administrator"))
+        conn.commit()
+        print(" -> [Auth] Initialized default admin account: Username: 'admin' | Password: 'admin123'")
+
+    conn.close()
+
+
+def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
+    """Authenticates username and password; returns user dict if valid."""
+    username = username.strip().lower()
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM users WHERE LOWER(username) = ?", (username,))
+    row = cursor.fetchone()
+    conn.close()
+
+    if not row:
+        return None
+
+    if verify_password(password, row["salt"], row["password_hash"]):
+        emp_id = None
+        try:
+            emp_id = row["employee_id"]
+        except Exception:
+            pass
+
+        return {
+            "id": row["id"],
+            "username": row["username"],
+            "role": row["role"],
+            "full_name": row["full_name"],
+            "employee_id": emp_id
+        }
+    return None
+
+
+def create_session(user_id: int, username: str, role: str = "admin", employee_id: Optional[str] = None, days_valid: int = 7) -> str:
+    """Creates a cryptographically secure session token valid for days_valid days."""
+    token = secrets.token_urlsafe(36)
+    expires_at = (datetime.now() + timedelta(days=days_valid)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO user_sessions (token, user_id, username, role, employee_id, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    """, (token, user_id, username, role, employee_id, expires_at))
+    conn.commit()
+    conn.close()
+
+    return token
+
+
+def verify_session(token: str) -> Optional[Dict[str, Any]]:
+    """Checks if token is valid and unexpired. Returns user session info or None."""
+    if not token:
+        return None
+
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT s.token, s.user_id, s.username, s.role, s.employee_id, s.expires_at, u.full_name
+    FROM user_sessions s
+    JOIN users u ON s.user_id = u.id
+    WHERE s.token = ? AND s.expires_at > ?
+    """, (token, now_str))
+    row = cursor.fetchone()
+    conn.close()
+
+    if row:
+        emp_id = None
+        try:
+            emp_id = row["employee_id"]
+        except Exception:
+            pass
+
+        return {
+            "token": row["token"],
+            "user_id": row["user_id"],
+            "username": row["username"],
+            "role": row["role"],
+            "full_name": row["full_name"],
+            "employee_id": emp_id,
+            "expires_at": row["expires_at"]
+        }
+    return None
+
+
+def delete_session(token: str):
+    """Logs out by deleting the session token."""
+    if not token:
+        return
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM user_sessions WHERE token = ?", (token,))
+    conn.commit()
+    conn.close()
+
+
+def change_user_password(user_id: int, current_pass: str, new_pass: str) -> Tuple[bool, str]:
+    """Allows user to change password after verifying current password."""
+    if len(new_pass) < 6:
+        return False, "New password must be at least 6 characters long."
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT password_hash, salt FROM users WHERE id = ?", (user_id,))
+    row = cursor.fetchone()
+
+    if not row:
+        conn.close()
+        return False, "User not found."
+
+    if not verify_password(current_pass, row["salt"], row["password_hash"]):
+        conn.close()
+        return False, "Current password is incorrect."
+
+    new_hash, new_salt = hash_password(new_pass)
+    cursor.execute("""
+    UPDATE users SET password_hash = ?, salt = ? WHERE id = ?
+    """, (new_hash, new_salt, user_id))
+
+    # Invalidate other sessions for security
+    cursor.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+
+    conn.commit()
+    conn.close()
+    return True, "Password changed successfully. Please login again with your new password."
+
+
+# --- User & Account Management (Admin & HR operations) ---
+
+def create_user(username: str, password: str, role: str = "hr", full_name: str = "", employee_id: Optional[str] = None) -> Tuple[bool, str, Optional[int]]:
+    """Creates a new user (HR or Employee) with hashed credentials."""
+    username = username.strip().lower()
+    if not username:
+        return False, "Username is required.", None
+    if len(password) < 6:
+        return False, "Password must be at least 6 characters.", None
+
+    if role not in ["admin", "hr", "employee"]:
+        return False, f"Invalid role: {role}", None
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    # Check if username exists
+    cursor.execute("SELECT id FROM users WHERE LOWER(username) = ?", (username,))
+    if cursor.fetchone():
+        conn.close()
+        return False, f"Username '{username}' is already in use.", None
+
+    # If employee_id is specified, check if this employee already has an account
+    if employee_id:
+        cursor.execute("SELECT id, username FROM users WHERE employee_id = ?", (employee_id.strip().upper(),))
+        existing = cursor.fetchone()
+        if existing:
+            conn.close()
+            return False, f"An account ({existing['username']}) already exists for Employee {employee_id}.", None
+
+    p_hash, salt = hash_password(password)
+    clean_emp_id = employee_id.strip().upper() if employee_id else None
+
+    cursor.execute("""
+    INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
+    VALUES (?, ?, ?, ?, ?, ?)
+    """, (username, p_hash, salt, role, full_name or username.title(), clean_emp_id))
+    conn.commit()
+    new_id = cursor.lastrowid
+    conn.close()
+
+    return True, f"Account for {username} ({role.upper()}) created successfully.", new_id
+
+
+def set_employee_credentials(employee_id: str, username: str, password: str, full_name: str = "") -> Tuple[bool, str]:
+    """Creates or updates portal credentials for a specific employee."""
+    employee_id = employee_id.strip().upper()
+    username = username.strip().lower()
+
+    if not username or not password:
+        return False, "Username and password cannot be empty."
+    if len(password) < 6:
+        return False, "Password must be at least 6 characters."
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    # Check if this username is taken by a DIFFERENT user
+    cursor.execute("SELECT id, employee_id FROM users WHERE LOWER(username) = ?", (username,))
+    existing_user = cursor.fetchone()
+    if existing_user and existing_user["employee_id"] != employee_id:
+        conn.close()
+        return False, f"Username '{username}' is already taken by another account."
+
+    # Check if this employee already has an account
+    cursor.execute("SELECT id FROM users WHERE employee_id = ?", (employee_id,))
+    emp_user = cursor.fetchone()
+
+    p_hash, salt = hash_password(password)
+
+    if emp_user:
+        # Update existing employee account
+        cursor.execute("""
+        UPDATE users 
+        SET username = ?, password_hash = ?, salt = ?, full_name = ?
+        WHERE id = ?
+        """, (username, p_hash, salt, full_name or username.title(), emp_user["id"]))
+        cursor.execute("DELETE FROM user_sessions WHERE user_id = ?", (emp_user["id"],))
+        conn.commit()
+        conn.close()
+        return True, f"Credentials updated for Employee {employee_id} ({username})."
+    else:
+        # Insert new employee account
+        cursor.execute("""
+        INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
+        VALUES (?, ?, ?, 'employee', ?, ?)
+        """, (username, p_hash, salt, full_name or username.title(), employee_id))
+        conn.commit()
+        conn.close()
+        return True, f"Portal access created for Employee {employee_id} ({username})."
+
+
+def list_users(role_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Returns list of users without revealing password hashes."""
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    query = """
+    SELECT u.id, u.username, u.role, u.full_name, u.employee_id, u.created_at,
+           e.department, e.photo_path
+    FROM users u
+    LEFT JOIN employees e ON u.employee_id = e.employee_id
+    """
+    params = []
+    if role_filter:
+        query += " WHERE u.role = ?"
+        params.append(role_filter)
+
+    query += " ORDER BY CASE u.role WHEN 'admin' THEN 1 WHEN 'hr' THEN 2 ELSE 3 END, u.id ASC"
+
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def delete_user(user_id: int) -> Tuple[bool, str]:
+    """Deletes a user account. Cannot delete primary admin."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT username, role FROM users WHERE id = ?", (user_id,))
+    user = cursor.fetchone()
+
+    if not user:
+        conn.close()
+        return False, "User not found."
+
+    if user["username"].lower() == "admin":
+        conn.close()
+        return False, "Cannot delete the primary administrator account."
+
+    cursor.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
+    cursor.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return True, f"User account '{user['username']}' deleted successfully."
+
+
+def get_user_by_employee_id(employee_id: str) -> Optional[Dict[str, Any]]:
+    """Checks if an employee has a login account."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, username, role, full_name, created_at FROM users WHERE employee_id = ?", (employee_id.strip().upper(),))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None

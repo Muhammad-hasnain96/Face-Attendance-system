@@ -1,0 +1,369 @@
+import os
+import time
+import socket
+import threading
+from typing import Dict, Any, Tuple, Optional, List
+from datetime import datetime
+
+try:
+    from supabase import create_client, Client
+    HAS_SUPABASE = True
+except ImportError:
+    HAS_SUPABASE = False
+    Client = Any
+
+from backend.database import (
+    get_setting, update_setting,
+    get_unsynced_employees, mark_employees_synced,
+    get_unsynced_attendance_logs, mark_attendance_logs_synced,
+    get_unsynced_detection_events, mark_detection_events_synced,
+    get_unsynced_unknown_faces, mark_unknown_faces_synced,
+    get_sync_summary
+)
+
+def _clean_supabase_url(url: str) -> str:
+    cleaned = (url or "").strip()
+    while cleaned.endswith("/"):
+        cleaned = cleaned[:-1]
+    if cleaned.endswith("/rest/v1"):
+        cleaned = cleaned[:-8]
+    while cleaned.endswith("/"):
+        cleaned = cleaned[:-1]
+    return cleaned
+
+class SupabaseSyncService:
+    def __init__(self):
+        self.client: Optional[Client] = None
+        self.cached_url: str = ""
+        self.cached_key: str = ""
+        self.is_online: bool = False
+        self.is_syncing: bool = False
+        self.last_sync_time: str = get_setting("last_sync_time", "")
+        self.last_error: str = ""
+        self.sync_lock = threading.Lock()
+        
+        self.worker_thread: Optional[threading.Thread] = None
+        self.running: bool = False
+
+    def get_client(self, force_refresh: bool = False) -> Optional[Client]:
+        if not HAS_SUPABASE:
+            self.last_error = "supabase python library is not installed"
+            return None
+
+        url = _clean_supabase_url(get_setting("supabase_url", ""))
+        key = get_setting("supabase_key", "").strip()
+
+        if not url or not key:
+            self.client = None
+            self.cached_url = ""
+            self.cached_key = ""
+            return None
+
+        if self.client is None or force_refresh or url != self.cached_url or key != self.cached_key:
+            try:
+                self.client = create_client(url, key)
+                self.cached_url = url
+                self.cached_key = key
+            except Exception as e:
+                self.last_error = f"Client init error: {str(e)}"
+                self.client = None
+
+        return self.client
+
+    def is_internet_available(self, timeout: float = 2.5) -> bool:
+        """Quick socket connection to 8.8.8.8:53 or 1.1.1.1:53 to verify outbound connectivity."""
+        try:
+            socket.setdefaulttimeout(timeout)
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.connect(("8.8.8.8", 53))
+            return True
+        except Exception:
+            try:
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                    s.connect(("1.1.1.1", 53))
+                return True
+            except Exception:
+                return False
+
+    def test_connection(self, url: Optional[str] = None, key: Optional[str] = None) -> Tuple[bool, str]:
+        """Tests live reachability and authentication to Supabase."""
+        if not HAS_SUPABASE:
+            return False, "The 'supabase' package is not installed."
+
+        test_url = _clean_supabase_url(url or get_setting("supabase_url", ""))
+        test_key = (key or get_setting("supabase_key", "")).strip()
+
+        if not test_url or not test_key:
+            return False, "Supabase Project URL and API Key must be provided."
+
+        if not self.is_internet_available(timeout=2.0):
+            return False, "Offline: No active internet connection detected on this system."
+
+        try:
+            temp_client = create_client(test_url, test_key)
+            # Test query: check if attendance_logs or employees table exists and responds
+            res = temp_client.table("attendance_logs").select("id").limit(1).execute()
+            self.is_online = True
+            self.last_error = ""
+            return True, "Successfully connected to Supabase! Tables are online and ready."
+        except Exception as e:
+            err_msg = str(e)
+            if "relation" in err_msg and "does not exist" in err_msg:
+                return False, "Connected to Supabase, but required tables were not found. Please execute 'supabase_schema.sql' in the Supabase SQL Editor."
+            self.last_error = err_msg
+            return False, f"Supabase connection test failed: {err_msg}"
+
+    def get_status(self) -> Dict[str, Any]:
+        """Provides status for the frontend header badge and settings card."""
+        url = get_setting("supabase_url", "").strip()
+        key = get_setting("supabase_key", "").strip()
+        enabled = get_setting("supabase_sync_enabled", "1") == "1"
+        summary = get_sync_summary()
+
+        is_configured = bool(url and key)
+
+        state = "disabled"
+        if not is_configured:
+            state = "not_configured"
+        elif not enabled:
+            state = "disabled"
+        elif self.is_syncing:
+            state = "syncing"
+        elif self.is_online:
+            state = "online"
+        else:
+            state = "offline"
+
+        return {
+            "is_configured": is_configured,
+            "sync_enabled": enabled,
+            "state": state,
+            "is_online": self.is_online,
+            "is_syncing": self.is_syncing,
+            "last_sync_time": self.last_sync_time or get_setting("last_sync_time", ""),
+            "last_error": self.last_error,
+            "pending_records": summary["total_pending"],
+            "pending_details": summary
+        }
+
+    def _has_column(self, client, table_name: str, column_name: str) -> bool:
+        if not hasattr(self, '_col_cache'):
+            self._col_cache = {}
+        key = f"{table_name}:{column_name}"
+        if key in self._col_cache:
+            return self._col_cache[key]
+        try:
+            client.table(table_name).select(column_name).limit(1).execute()
+            self._col_cache[key] = True
+            return True
+        except Exception:
+            self._col_cache[key] = False
+            return False
+
+    def sync_now(self) -> Dict[str, Any]:
+        """Executes a synchronization cycle from Local SQLite to Supabase."""
+        if self.is_syncing:
+            return {"success": False, "message": "Synchronization is already in progress.", "status": "syncing"}
+
+        client = self.get_client()
+        if not client:
+            return {"success": False, "message": "Supabase is not configured.", "status": "not_configured"}
+
+        if not self.is_internet_available(timeout=2.5):
+            self.is_online = False
+            self.last_error = "No internet connection"
+            return {"success": False, "message": "Offline: No internet. Records are safely stored in local SQLite.", "status": "offline"}
+
+        with self.sync_lock:
+            self.is_syncing = True
+            synced_total = 0
+            errors = []
+
+            try:
+                # 1. Sync Employees
+                unsynced_emp = get_unsynced_employees(limit=100)
+                if unsynced_emp:
+                    emp_payload = []
+                    for e in unsynced_emp:
+                        emp_payload.append({
+                            "employee_id": e["employee_id"],
+                            "name": e["name"],
+                            "department": e.get("department", "General"),
+                            "photo_path": e.get("photo_path", "")
+                        })
+                    try:
+                        client.table("employees").upsert(emp_payload, on_conflict="employee_id").execute()
+                        mark_employees_synced([e["employee_id"] for e in unsynced_emp])
+                        synced_total += len(emp_payload)
+                    except Exception as e:
+                        errors.append(f"Employees: {str(e)}")
+
+                # 2. Sync Official Attendance Logs (Includes Snapshot Image & Covering Type)
+                unsynced_att = get_unsynced_attendance_logs(limit=250)
+                if unsynced_att:
+                    has_att_img = self._has_column(client, "attendance_logs", "snapshot_image")
+                    has_att_cov = self._has_column(client, "attendance_logs", "covering_type")
+                    att_payload = []
+                    for a in unsynced_att:
+                        row = {
+                            "local_id": a["id"],
+                            "employee_id": a["employee_id"],
+                            "employee_name": a["employee_name"],
+                            "camera_id": a["camera_id"],
+                            "camera_name": a["camera_name"],
+                            "confidence": float(a["confidence"]),
+                            "snapshot_path": a.get("snapshot_path", ""),
+                            "date": a["date"],
+                            "time": a["time"],
+                            "timestamp": a.get("timestamp") or datetime.now().isoformat()
+                        }
+                        if has_att_img:
+                            row["snapshot_image"] = a.get("snapshot_image", "")
+                        if has_att_cov:
+                            row["covering_type"] = a.get("covering_type", "Normal")
+                        att_payload.append(row)
+                    try:
+                        client.table("attendance_logs").upsert(att_payload, on_conflict="employee_id,date,time").execute()
+                        mark_attendance_logs_synced([a["id"] for a in unsynced_att])
+                        synced_total += len(att_payload)
+                    except Exception as e:
+                        errors.append(f"Attendance: {str(e)}")
+
+                # 3. Sync Detection & Movement Events (Includes Snapshot Image & Alert Flag)
+                unsynced_events = get_unsynced_detection_events(limit=250)
+                if unsynced_events:
+                    has_ev_img = self._has_column(client, "detection_events", "snapshot_image")
+                    has_ev_cov = self._has_column(client, "detection_events", "covering_type")
+                    has_ev_alert = self._has_column(client, "detection_events", "is_alert")
+                    events_payload = []
+                    for ev in unsynced_events:
+                        row = {
+                            "local_id": ev["id"],
+                            "employee_id": ev["employee_id"],
+                            "employee_name": ev["employee_name"],
+                            "camera_id": ev["camera_id"],
+                            "camera_name": ev["camera_name"],
+                            "confidence": float(ev["confidence"]),
+                            "snapshot_path": ev.get("snapshot_path", ""),
+                            "date": ev["date"],
+                            "time": ev["time"],
+                            "event_type": ev.get("event_type", "Passage / Re-entry"),
+                            "timestamp": ev.get("timestamp") or datetime.now().isoformat()
+                        }
+                        if has_ev_img:
+                            row["snapshot_image"] = ev.get("snapshot_image", "")
+                        if has_ev_cov:
+                            row["covering_type"] = ev.get("covering_type", "Normal")
+                        if has_ev_alert:
+                            row["is_alert"] = int(ev.get("is_alert", 0))
+                        events_payload.append(row)
+                    try:
+                        client.table("detection_events").upsert(events_payload, on_conflict="employee_id,date,time,camera_id").execute()
+                        mark_detection_events_synced([ev["id"] for ev in unsynced_events])
+                        synced_total += len(events_payload)
+                    except Exception as e:
+                        errors.append(f"Events: {str(e)}")
+
+                # 4. Sync Unknown Visitors (Includes Snapshot Image & Alert Flag)
+                unsynced_unknown = get_unsynced_unknown_faces(limit=200)
+                if unsynced_unknown:
+                    has_unk_img = self._has_column(client, "unknown_faces", "snapshot_image")
+                    has_unk_cov = self._has_column(client, "unknown_faces", "covering_type")
+                    has_unk_alert = self._has_column(client, "unknown_faces", "is_alert")
+                    unknown_payload = []
+                    for u in unsynced_unknown:
+                        row = {
+                            "local_id": u["id"],
+                            "camera_id": u["camera_id"],
+                            "camera_name": u["camera_name"],
+                            "snapshot_path": u["snapshot_path"],
+                            "confidence": float(u["confidence"] or 0.0),
+                            "date": u["date"],
+                            "time": u["time"],
+                            "timestamp": u.get("timestamp") or datetime.now().isoformat()
+                        }
+                        if has_unk_img:
+                            row["snapshot_image"] = u.get("snapshot_image", "")
+                        if has_unk_cov:
+                            row["covering_type"] = u.get("covering_type", "Normal")
+                        if has_unk_alert:
+                            row["is_alert"] = int(u.get("is_alert", 0))
+                        unknown_payload.append(row)
+                    try:
+                        client.table("unknown_faces").upsert(unknown_payload, on_conflict="snapshot_path").execute()
+                        mark_unknown_faces_synced([u["id"] for u in unsynced_unknown])
+                        synced_total += len(unknown_payload)
+                    except Exception as e:
+                        errors.append(f"Unknowns: {str(e)}")
+
+                self.is_online = True
+                self.last_sync_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                update_setting("last_sync_time", self.last_sync_time)
+                
+                if errors:
+                    self.last_error = "; ".join(errors)
+                    return {"success": False, "message": f"Partial sync ({synced_total} uploaded): {self.last_error}", "synced": synced_total}
+                else:
+                    self.last_error = ""
+                    return {"success": True, "message": f"Successfully synced {synced_total} records to Supabase!", "synced": synced_total}
+
+            except Exception as e:
+                self.last_error = str(e)
+                return {"success": False, "message": f"Sync error: {str(e)}"}
+            finally:
+                self.is_syncing = False
+
+    def sync_delete_record(self, table_name: str, match_filters: Dict[str, Any]):
+        """Deletes a record from Supabase if online so the cloud stays completely in sync."""
+        client = self.get_client()
+        if not client or not self.is_online:
+            return
+        
+        def _delete_worker():
+            try:
+                query = client.table(table_name).delete()
+                for k, v in match_filters.items():
+                    query = query.eq(k, v)
+                query.execute()
+            except Exception:
+                pass
+
+        threading.Thread(target=_delete_worker, daemon=True).start()
+
+    def start_background_worker(self, interval: int = 30):
+        """Starts periodic sync loop in a background daemon thread."""
+        if self.running:
+            return
+
+        self.running = True
+
+        def _worker_loop():
+            # Initial boot check after 5 seconds
+            time.sleep(5.0)
+            while self.running:
+                try:
+                    enabled = get_setting("supabase_sync_enabled", "1") == "1"
+                    url = get_setting("supabase_url", "").strip()
+                    key = get_setting("supabase_key", "").strip()
+
+                    if enabled and url and key:
+                        summary = get_sync_summary()
+                        if summary["total_pending"] > 0:
+                            self.sync_now()
+                        else:
+                            # Quick connectivity heartbeat
+                            self.is_online = self.is_internet_available(timeout=2.0)
+                except Exception as e:
+                    pass
+
+                time.sleep(interval)
+
+        self.worker_thread = threading.Thread(target=_worker_loop, daemon=True, name="SupabaseSyncWorker")
+        self.worker_thread.start()
+
+    def stop(self):
+        self.running = False
+
+
+# Global Singleton Service
+supabase_sync = SupabaseSyncService()
