@@ -35,9 +35,6 @@ from .database import (
     SNAPSHOTS_DIR,
     UNKNOWN_DIR
 )
-from .face_engine import FaceEngine
-from .stream_manager import StreamManager
-from .supabase_sync import supabase_sync
 from .auth import (
     init_auth_tables,
     authenticate_user,
@@ -53,9 +50,13 @@ from .auth import (
 )
 import threading
 
-# Initialize Database & Authentication System
+# Initialize Database & Authentication System BEFORE importing sync / streaming services
 init_db()
 init_auth_tables()
+
+from .face_engine import FaceEngine
+from .stream_manager import StreamManager
+from .supabase_sync import supabase_sync
 
 # Initialize Face Engine
 detector_thresh = float(get_setting("detector_score_threshold", "0.65"))

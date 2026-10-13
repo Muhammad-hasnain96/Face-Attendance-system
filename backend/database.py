@@ -706,19 +706,25 @@ def update_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int, frame_
 
 # System settings
 def get_setting(key: str, default: str = "") -> str:
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("SELECT value FROM system_settings WHERE key = ?", (key,))
-    row = cursor.fetchone()
-    conn.close()
-    return row["value"] if row else default
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT value FROM system_settings WHERE key = ?", (key,))
+        row = cursor.fetchone()
+        conn.close()
+        return row["value"] if row else default
+    except Exception:
+        return default
 
 def update_setting(key: str, value: str):
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (key, str(value)))
-    conn.commit()
-    conn.close()
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (key, str(value)))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
 
 # --- Supabase Cloud Sync Operations ---
 
@@ -815,6 +821,12 @@ def get_sync_summary():
         "pending_employees": pending_emp,
         "total_pending": total_pending
     }
+
+# Auto-initialize database tables on module import
+try:
+    init_db()
+except Exception as _e:
+    pass
 
 if __name__ == "__main__":
     init_db()
