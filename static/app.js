@@ -2148,10 +2148,15 @@ async function loadSettings() {
             <div class="bg-slate-950/80 border border-slate-800/80 p-4 rounded-xl space-y-3">
                 <div class="flex items-center justify-between">
                     <span class="text-xs font-bold text-white uppercase font-mono tracking-wider">${cam.id}</span>
-                    <label class="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer">
-                        <input type="checkbox" id="cam-enable-${cam.id}" ${cam.is_enabled ? 'checked' : ''} class="rounded bg-slate-900 border-slate-700 text-indigo-600 focus:ring-0">
-                        <span>Enabled</span>
-                    </label>
+                    <div class="flex items-center space-x-3">
+                        <label class="flex items-center space-x-2 text-xs text-slate-300 cursor-pointer">
+                            <input type="checkbox" id="cam-enable-${cam.id}" ${cam.is_enabled ? 'checked' : ''} class="rounded bg-slate-900 border-slate-700 text-indigo-600 focus:ring-0">
+                            <span>Enabled</span>
+                        </label>
+                        <button type="button" onclick="deleteCameraConfig('${cam.id}')" class="text-rose-400 hover:text-rose-300 text-xs px-2 py-1 rounded bg-rose-500/10 border border-rose-500/20" title="Delete Camera Feed">
+                            <i class="fa-solid fa-trash-can mr-1"></i>Delete
+                        </button>
+                    </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
@@ -2193,6 +2198,54 @@ async function loadSettings() {
         container.innerHTML = html;
     } catch (e) {
         console.error("Error loading settings:", e);
+    }
+}
+
+async function addNewCameraPrompt() {
+    const nextNum = document.querySelectorAll('#cameraConfigList > div').length + 1;
+    const name = prompt(`Enter camera name (e.g. Camera ${nextNum} - Office):`, `Camera ${nextNum}`);
+    if (!name) return;
+    const defaultUrl = `rtsp://admin:12345abc@119.156.138.49:5554/cam/realmonitor?channel=${nextNum}&subtype=1`;
+    const rtsp_url = prompt(`Enter RTSP URL for ${name}:`, defaultUrl);
+    if (rtsp_url === null) return;
+    
+    try {
+        const res = await fetch('/api/cameras', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id: `cam_${nextNum}`,
+                name: name,
+                rtsp_url: rtsp_url,
+                is_enabled: 1,
+                frame_skip: 3
+            })
+        });
+        if (res.ok) {
+            showToast(`${name} added successfully!`, 'success');
+            loadSettings();
+            loadCameras();
+        } else {
+            showToast("Failed to add camera", 'error');
+        }
+    } catch(e) {
+        showToast("Error adding camera", 'error');
+    }
+}
+
+async function deleteCameraConfig(camId) {
+    if (!confirm(`Are you sure you want to remove ${camId}?`)) return;
+    try {
+        const res = await fetch(`/api/cameras/${camId}`, { method: 'DELETE' });
+        if (res.ok) {
+            showToast(`${camId} removed`, 'success');
+            loadSettings();
+            loadCameras();
+        } else {
+            showToast("Failed to delete camera", 'error');
+        }
+    } catch (e) {
+        showToast("Error deleting camera", 'error');
     }
 }
 

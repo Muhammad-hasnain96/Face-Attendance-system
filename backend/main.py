@@ -28,6 +28,8 @@ from .database import (
     delete_unknown_face,
     get_cameras,
     update_camera,
+    add_camera,
+    delete_camera,
     get_setting,
     update_setting,
     DB_DIR,
@@ -414,6 +416,33 @@ def edit_camera(cam_id: str, data: dict):
         "frame_skip": frame_skip
     })
     return {"success": True, "message": f"Camera {cam_id} updated successfully"}
+
+@app.post("/api/cameras")
+def create_camera(data: dict):
+    cam_id = data.get("id") or f"cam_{int(time.time())}"
+    name = data.get("name", "New Camera")
+    rtsp_url = data.get("rtsp_url", "")
+    is_enabled = int(data.get("is_enabled", 1))
+    frame_skip = int(data.get("frame_skip", 2))
+    
+    add_camera(cam_id, name, rtsp_url, is_enabled, frame_skip)
+    stream_manager.update_single_stream({
+        "id": cam_id,
+        "name": name,
+        "rtsp_url": rtsp_url,
+        "is_enabled": is_enabled,
+        "frame_skip": frame_skip
+    })
+    return {"success": True, "message": f"Camera {cam_id} added successfully", "id": cam_id}
+
+@app.delete("/api/cameras/{cam_id}")
+def remove_camera(cam_id: str):
+    delete_camera(cam_id)
+    stream_manager.update_single_stream({
+        "id": cam_id,
+        "is_enabled": 0
+    })
+    return {"success": True, "message": f"Camera {cam_id} deleted successfully"}
 
 @app.post("/api/test_rtsp")
 def test_rtsp(data: dict):

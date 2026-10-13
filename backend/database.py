@@ -182,11 +182,12 @@ def init_db():
     for k, v in default_settings.items():
         cursor.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
         
-    # Default 3 cameras (RTSP templates ready for Dahua/Hikvision NVRs)
+    # Default 4 cameras (RTSP templates ready for Dahua/Hikvision NVRs)
     default_cameras = [
         ("cam_1", "Camera 1 (Main Entrance)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=2&subtype=1", 0, 2, 640, 360),
         ("cam_2", "Camera 2 (Lobby / Hallway)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=1&subtype=1", 0, 3, 640, 360),
-        ("cam_3", "Camera 3 (Exit Gate)", "rtsp://admin:pass@192.168.1.102:554/stream2", 0, 3, 640, 360)
+        ("cam_3", "Camera 3 (Exit Gate)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=3&subtype=1", 0, 3, 640, 360),
+        ("cam_4", "Camera 4 (Staff Area)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=4&subtype=1", 0, 3, 640, 360)
     ]
     
     for cam in default_cameras:
@@ -701,6 +702,23 @@ def update_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int, frame_
     SET name = ?, rtsp_url = ?, is_enabled = ?, frame_skip = ?
     WHERE id = ?
     """, (name, rtsp_url, is_enabled, frame_skip, cam_id))
+    conn.commit()
+    conn.close()
+
+def add_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int = 1, frame_skip: int = 2):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT OR REPLACE INTO camera_configs (id, name, rtsp_url, is_enabled, frame_skip, target_width, target_height)
+    VALUES (?, ?, ?, ?, ?, 640, 360)
+    """, (cam_id, name, rtsp_url, is_enabled, frame_skip))
+    conn.commit()
+    conn.close()
+
+def delete_camera(cam_id: str):
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM camera_configs WHERE id = ?", (cam_id,))
     conn.commit()
     conn.close()
 
