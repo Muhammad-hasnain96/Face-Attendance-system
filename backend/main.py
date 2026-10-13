@@ -96,6 +96,7 @@ async def auth_middleware(request: Request, call_next):
     public_paths = [
         "/api/auth/login",
         "/api/auth/me",
+        "/api/health",
         "/static",
         "/favicon.ico"
     ]
@@ -182,6 +183,11 @@ def index():
     if os.path.exists(index_path):
         return FileResponse(index_path)
     return {"message": "Face Attendance System Backend is Running"}
+
+
+@app.get("/api/health")
+def health_check():
+    return {"status": "ok", "service": "VisionAttend"}
 
 
 # --- Authentication Endpoints ---
