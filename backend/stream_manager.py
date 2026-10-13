@@ -105,12 +105,25 @@ class CameraStream:
                 # Use TCP transport for RTSP to prevent packet drop artifacts
                 os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
             
-            cap = cv2.VideoCapture(src)
-            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-
-            if not cap.isOpened():
+            cap = None
+            try:
+                cap = cv2.VideoCapture(src)
+                if cap is not None:
+                    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            except Exception as e:
                 self.connected = False
-                self.error_message = f"Cannot open camera source: {self.source}"
+                self.error_message = f"Cannot open camera: {e}"
+                time.sleep(3.0)
+                continue
+
+            if cap is None or not cap.isOpened():
+                self.connected = False
+                self.error_message = f"Camera offline / unreachable: {self.source}"
+                if cap is not None:
+                    try:
+                        cap.release()
+                    except Exception:
+                        pass
                 time.sleep(3.0)  # Wait before retrying
                 continue
 
@@ -118,7 +131,11 @@ class CameraStream:
             self.error_message = ""
             
             while self.running and cap.isOpened():
-                ret, frame = cap.read()
+                try:
+                    ret, frame = cap.read()
+                except Exception:
+                    ret, frame = False, None
+
                 if not ret or frame is None:
                     self.connected = False
                     self.error_message = "Stream interrupted or disconnected"
@@ -129,7 +146,10 @@ class CameraStream:
                 # Yield tiny slice to prevent CPU spinning on fast local cams
                 time.sleep(0.005)
 
-            cap.release()
+            try:
+                cap.release()
+            except Exception:
+                pass
             if self.running:
                 time.sleep(2.0)  # Wait before reconnecting
 

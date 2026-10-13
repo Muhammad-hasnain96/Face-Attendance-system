@@ -182,10 +182,10 @@ def init_db():
     for k, v in default_settings.items():
         cursor.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
         
-    # Default 3 cameras (0: local webcam / simulated for quick test, 2 and 3: RTSP templates)
+    # Default 3 cameras (RTSP templates ready for Dahua/Hikvision NVRs)
     default_cameras = [
-        ("cam_1", "Camera 1 (Main Entrance)", "0", 1, 2, 640, 360),
-        ("cam_2", "Camera 2 (Lobby / Hallway)", "rtsp://admin:pass@192.168.1.101:554/stream2", 0, 3, 640, 360),
+        ("cam_1", "Camera 1 (Main Entrance)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=2&subtype=1", 0, 2, 640, 360),
+        ("cam_2", "Camera 2 (Lobby / Hallway)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=1&subtype=1", 0, 3, 640, 360),
         ("cam_3", "Camera 3 (Exit Gate)", "rtsp://admin:pass@192.168.1.102:554/stream2", 0, 3, 640, 360)
     ]
     

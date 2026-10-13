@@ -422,22 +422,42 @@ def test_rtsp(data: dict):
         raise HTTPException(status_code=400, detail="RTSP URL cannot be empty")
         
     src = int(url) if url.isdigit() else url
-    cap = cv2.VideoCapture(src)
-    cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    cap = None
+    try:
+        cap = cv2.VideoCapture(src)
+        if cap is not None:
+            cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+    except Exception as e:
+        return {"success": False, "message": f"Failed to initialize stream: {str(e)}"}
+
+    if cap is None or not cap.isOpened():
+        if cap is not None:
+            try:
+                cap.release()
+            except Exception:
+                pass
+        return {"success": False, "message": "Failed to connect to camera. Check IP/port/credentials."}
     
     success = False
     w, h, fps = 0, 0, 0
     start = time.time()
     while time.time() - start < 3.0:
         if cap.isOpened():
-            ret, frame = cap.read()
+            try:
+                ret, frame = cap.read()
+            except Exception:
+                ret, frame = False, None
             if ret and frame is not None:
                 success = True
                 h, w = frame.shape[:2]
                 fps = cap.get(cv2.CAP_PROP_FPS) or 25
                 break
         time.sleep(0.1)
-    cap.release()
+
+    try:
+        cap.release()
+    except Exception:
+        pass
     
     if success:
         return {"success": True, "resolution": f"{w}x{h}", "fps": round(fps, 1), "message": "Stream connected successfully!"}
