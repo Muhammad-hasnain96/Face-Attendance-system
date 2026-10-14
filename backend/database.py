@@ -682,6 +682,14 @@ def get_unknown_faces(date_filter: Optional[str] = None, limit: int = 150) -> Li
     conn.close()
     return [dict(r) for r in rows]
 
+def get_unknown_face_by_id(unknown_id: int) -> Optional[Dict[str, Any]]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM unknown_faces WHERE id = ?", (unknown_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
 def delete_unknown_face(unknown_id: int):
     conn = get_connection()
     cursor = conn.cursor()

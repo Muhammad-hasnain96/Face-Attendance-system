@@ -168,19 +168,33 @@ class FaceEngine:
 
         try:
             # Multi-scale sweep (essential for small CCTV crops like 67x87 as well as normal portraits)
-            scales_to_try = [1.0, 2.0, 1.5, 2.2, 0.75, 0.5] if max(h, w) < 300 else [1.0, 0.75, 0.5]
-            for s in scales_to_try:
-                if s == 1.0:
-                    cand_img = base_img
-                else:
+            if max(h, w) < 300:
+                for s in [3.0, 4.0, 2.0, 1.0, 5.0]:
                     interp = cv2.INTER_CUBIC if s > 1.0 else cv2.INTER_AREA
-                    cand_img = cv2.resize(base_img, (int(base_img.shape[1] * s), int(base_img.shape[0] * s)), interpolation=interp)
-                
-                faces = self.detect_faces(cand_img)
-                if faces is not None and len(faces) > 0:
-                    detected_faces = faces
-                    best_img = cand_img
-                    break
+                    cand_img = cv2.resize(base_img, (int(w * s), int(h * s)), interpolation=interp)
+                    faces = self.detect_faces(cand_img)
+                    if faces is not None and len(faces) > 0:
+                        detected_faces = faces
+                        best_img = cand_img
+                        break
+                    for pad_ratio in [0.20, 0.35]:
+                        pad = int(min(cand_img.shape[:2]) * pad_ratio)
+                        padded = cv2.copyMakeBorder(cand_img, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=[128, 128, 128])
+                        faces = self.detect_faces(padded)
+                        if faces is not None and len(faces) > 0:
+                            detected_faces = faces
+                            best_img = padded
+                            break
+                    if detected_faces is not None and len(detected_faces) > 0:
+                        break
+            else:
+                for s in [1.0, 0.75, 0.5]:
+                    cand_img = base_img if s == 1.0 else cv2.resize(base_img, (int(w * s), int(h * s)), interpolation=cv2.INTER_AREA)
+                    faces = self.detect_faces(cand_img)
+                    if faces is not None and len(faces) > 0:
+                        detected_faces = faces
+                        best_img = cand_img
+                        break
 
             # Rotation fallback in case photo was taken sideways
             if detected_faces is None or len(detected_faces) == 0:
