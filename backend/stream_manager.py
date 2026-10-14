@@ -70,7 +70,7 @@ class SettingsCache:
             if (now - cls._last_loaded > cls._ttl) or not cls._settings:
                 try:
                     cls._settings = {
-                        "cosine_threshold": get_setting("cosine_threshold", "0.38"),
+                        "cosine_threshold": get_setting("cosine_threshold", "0.36"),
                         "detector_score_threshold": get_setting("detector_score_threshold", "0.58"),
                         "cooldown_minutes": get_setting("cooldown_minutes", "30"),
                         "attendance_mode": get_setting("attendance_mode", "daily_once"),
@@ -285,9 +285,9 @@ class CameraStream:
                         cov_res = FaceCoveringDetector.analyze(resized_frame, track.bbox)
                         track.update_covering(cov_res)
 
-                    # Process biometric recognition if on detection frame and face meets min size (24px)
+                    # Process biometric recognition if on detection frame and face meets min size (14px)
                     min_face_dim = min(w, h)
-                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 24:
+                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 14:
                         try:
                             # Align & extract 128-d feature
                             aligned_face, feature = self.face_engine.extract_feature(resized_frame, track.face_data)
@@ -368,8 +368,8 @@ class CameraStream:
                         except Exception:
                             pass
 
-                    # Capture & store unknown face snapshot once per track (confirmed across 8+ frames, dim >= 26px)
-                    if not track.is_recognized and not track.logged_unknown and track.frames_seen >= 8 and min_face_dim >= 26:
+                    # Capture & store unknown face snapshot once per track (confirmed across 8+ frames, dim >= 18px)
+                    if not track.is_recognized and not track.logged_unknown and track.frames_seen >= 8 and min_face_dim >= 18:
                         try:
                             u_snap_name = f"unknown_{self.cam_id}_{int(time.time() * 1000)}.jpg"
                             u_snap_path = os.path.join(UNKNOWN_DIR, u_snap_name)

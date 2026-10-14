@@ -829,7 +829,7 @@ def save_supabase_config(data: dict):
 @app.get("/api/settings")
 def get_system_settings():
     return {
-        "cosine_threshold": get_setting("cosine_threshold", "0.38"),
+        "cosine_threshold": get_setting("cosine_threshold", "0.36"),
         "cooldown_minutes": get_setting("cooldown_minutes", "30"),
         "detector_score_threshold": get_setting("detector_score_threshold", "0.58"),
         "supabase_url": get_setting("supabase_url", ""),

@@ -169,7 +169,7 @@ def init_db():
 
     # Default settings calibrated for multi-camera CCTV environments + Supabase Sync
     default_settings = {
-        "cosine_threshold": "0.38",   # Calibrated SFace threshold: recognizes CCTV faces smoothly while rejecting strangers
+        "cosine_threshold": "0.36",   # Calibrated SFace threshold: recognizes CCTV room & corridor faces smoothly
         "cooldown_minutes": "30",     # Do not re-log same person within 30 mins
         "detector_score_threshold": "0.58", # Robust surveillance detection threshold for moving corridor faces
         "attendance_mode": "daily_once", # can be 'daily_once' or 'interval'
@@ -186,8 +186,8 @@ def init_db():
     try:
         cursor.execute("SELECT value FROM system_settings WHERE key = 'cosine_threshold'")
         c_row = cursor.fetchone()
-        if c_row and float(c_row["value"]) >= 0.45:
-            cursor.execute("UPDATE system_settings SET value = '0.38' WHERE key = 'cosine_threshold'")
+        if c_row and float(c_row["value"]) >= 0.375:
+            cursor.execute("UPDATE system_settings SET value = '0.36' WHERE key = 'cosine_threshold'")
 
         cursor.execute("SELECT value FROM system_settings WHERE key = 'detector_score_threshold'")
         d_row = cursor.fetchone()

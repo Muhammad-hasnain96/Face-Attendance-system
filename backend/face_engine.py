@@ -99,8 +99,8 @@ class FaceEngine:
             return None, 0.0
 
         base_thresh = custom_threshold if custom_threshold is not None else self.cosine_threshold
-        # Calibrated SFace threshold: allow range [0.35, 0.65] (OpenCV SFace standard is 0.363)
-        threshold = max(0.35, min(base_thresh, 0.65))
+        # Calibrated SFace threshold: allow range [0.32, 0.65] (OpenCV SFace standard is 0.363)
+        threshold = max(0.32, min(base_thresh, 0.65))
 
         # Group embeddings by unique employee
         from collections import defaultdict

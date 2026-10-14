@@ -57,7 +57,7 @@ class TrackedFace:
         self.is_covered = self.is_mask
         self.badge_text = "Mask" if self.is_mask else "Clear"
 
-    def add_recognition_observation(self, match_emp: Optional[Dict], score: float, cos_threshold: float = 0.38) -> bool:
+    def add_recognition_observation(self, match_emp: Optional[Dict], score: float, cos_threshold: float = 0.36) -> bool:
         """
         Accumulates recognition observations across video frames.
         Returns True when an employee's identity is confirmed.
@@ -83,20 +83,24 @@ class TrackedFace:
         scores = self.candidate_info[emp_id]["scores"]
         max_score = max(scores)
 
+        # Map SFace cosine score (0.30 - 0.60) to human-readable UI confidence (60% - 99%)
+        conf_pct = round(min(99.0, max(60.0, ((max_score - 0.25) / 0.35) * 35.0 + 64.0)), 1)
+
         # Dynamic confirmation rule:
         # 1. Immediate confirmation if single frame has high confidence (>= cos_threshold + 0.08)
         # 2. Or 2 consistent frames matching the same employee with score >= cos_threshold
         if max_score >= (cos_threshold + 0.08) or (votes >= 2 and max_score >= cos_threshold):
             self.recognized_name = match_emp["name"]
             self.employee_id = emp_id
-            self.confidence = round(max_score * 100, 1)
+            self.confidence = conf_pct
             self.is_recognized = True
             return True
 
         # Tentative display on frame 1
         self.recognized_name = match_emp["name"]
         self.employee_id = emp_id
-        self.confidence = round(score * 100, 1)
+        tentative_pct = round(min(95.0, max(55.0, ((score - 0.25) / 0.35) * 35.0 + 60.0)), 1)
+        self.confidence = tentative_pct
         return False
 
 def calculate_iou(box1: np.ndarray, box2: np.ndarray) -> float:
