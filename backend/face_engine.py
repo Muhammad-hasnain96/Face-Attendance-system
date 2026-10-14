@@ -8,7 +8,7 @@ YUNET_MODEL_PATH = os.path.join(MODELS_DIR, "face_detection_yunet_2023mar.onnx")
 SFACE_MODEL_PATH = os.path.join(MODELS_DIR, "face_recognition_sface_2021dec.onnx")
 
 class FaceEngine:
-    def __init__(self, score_threshold: float = 0.72, nms_threshold: float = 0.3, cosine_threshold: float = 0.50):
+    def __init__(self, score_threshold: float = 0.58, nms_threshold: float = 0.3, cosine_threshold: float = 0.38):
         if not os.path.exists(YUNET_MODEL_PATH) or not os.path.exists(SFACE_MODEL_PATH):
             raise FileNotFoundError("Face models not found. Please run download_models.py first.")
             
@@ -44,7 +44,7 @@ class FaceEngine:
             self.detector.setScoreThreshold(self.score_threshold)
 
     @classmethod
-    def create_stream_engine(cls, score_threshold: float = 0.72, cosine_threshold: float = 0.50, target_w: int = 640, target_h: int = 360):
+    def create_stream_engine(cls, score_threshold: float = 0.58, cosine_threshold: float = 0.38, target_w: int = 640, target_h: int = 360):
         """Creates a dedicated, thread-isolated FaceEngine instance for a single camera worker."""
         engine = cls(score_threshold=score_threshold, cosine_threshold=cosine_threshold)
         engine.detector.setInputSize((target_w, target_h))
@@ -99,8 +99,8 @@ class FaceEngine:
             return None, 0.0
 
         base_thresh = custom_threshold if custom_threshold is not None else self.cosine_threshold
-        # Never allow threshold to drop into false-positive territory (< 0.485)
-        threshold = max(0.485, base_thresh)
+        # Calibrated SFace threshold: allow range [0.35, 0.65] (OpenCV SFace standard is 0.363)
+        threshold = max(0.35, min(base_thresh, 0.65))
 
         # Group embeddings by unique employee
         from collections import defaultdict
@@ -133,14 +133,14 @@ class FaceEngine:
         if best_score < threshold:
             return None, best_score
 
-        # 2. Margin test (ratio test) against runner-up employee
-        # If difference between #1 candidate and #2 is too tight, reject as ambiguous
+        # 2. Ambiguity check against runner-up employee
+        # If candidate #2 is ALSO above threshold and dangerously close to candidate #1, reject as ambiguous
         if len(candidate_scores) > 1:
             second_score = candidate_scores[1][0]
-            margin = best_score - second_score
-            min_margin = 0.040
-            if margin < min_margin and best_score < 0.62:
-                return None, best_score
+            if second_score >= threshold:
+                margin = best_score - second_score
+                if margin < 0.020 and best_score < 0.52:
+                    return None, best_score
 
         best_emp = emp_meta[best_eid]
         return best_emp, best_score

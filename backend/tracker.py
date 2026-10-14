@@ -57,7 +57,7 @@ class TrackedFace:
         self.is_covered = self.is_mask
         self.badge_text = "Mask" if self.is_mask else "Clear"
 
-    def add_recognition_observation(self, match_emp: Optional[Dict], score: float) -> bool:
+    def add_recognition_observation(self, match_emp: Optional[Dict], score: float, cos_threshold: float = 0.38) -> bool:
         """
         Accumulates recognition observations across video frames.
         Returns True when an employee's identity is confirmed.
@@ -67,7 +67,7 @@ class TrackedFace:
 
         if match_emp is None:
             self.consecutive_unknowns += 1
-            if self.consecutive_unknowns >= 3:
+            if self.consecutive_unknowns >= 6:
                 self.candidate_votes.clear()
                 self.candidate_info.clear()
             return False
@@ -83,9 +83,10 @@ class TrackedFace:
         scores = self.candidate_info[emp_id]["scores"]
         max_score = max(scores)
 
-        # Robust confirmation rule:
-        # Require genuine match (score >= 0.55 on single frame OR 2+ consistent frames with score >= 0.49)
-        if max_score >= 0.55 or (votes >= 2 and max_score >= 0.49):
+        # Dynamic confirmation rule:
+        # 1. Immediate confirmation if single frame has high confidence (>= cos_threshold + 0.08)
+        # 2. Or 2 consistent frames matching the same employee with score >= cos_threshold
+        if max_score >= (cos_threshold + 0.08) or (votes >= 2 and max_score >= cos_threshold):
             self.recognized_name = match_emp["name"]
             self.employee_id = emp_id
             self.confidence = round(max_score * 100, 1)
@@ -138,7 +139,11 @@ class FaceTracker:
         self.max_missed_frames = max_missed_frames
         self.iou_threshold = iou_threshold
 
-    def update(self, detected_faces: Optional[np.ndarray]) -> List[TrackedFace]:
+    def update(self, detected_faces: Optional[np.ndarray], is_detection_frame: bool = True) -> List[TrackedFace]:
+        if not is_detection_frame:
+            # Detection was skipped on this frame to save CPU: preserve active tracks smoothly
+            return list(self.tracks.values())
+
         if detected_faces is None or len(detected_faces) == 0:
             # Increment misses for all tracks
             to_delete = []

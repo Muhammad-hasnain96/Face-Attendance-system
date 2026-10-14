@@ -33,6 +33,60 @@ def crop_to_base64(crop: np.ndarray) -> str:
     return ""
 
 
+class EmployeeEmbeddingCache:
+    _lock = threading.Lock()
+    _embeddings: List[Dict] = []
+    _last_loaded: float = 0.0
+    _ttl: float = 3.0  # Reload at most every 3 seconds
+
+    @classmethod
+    def get_embeddings(cls, force: bool = False) -> List[Dict]:
+        now = time.time()
+        with cls._lock:
+            if force or (now - cls._last_loaded > cls._ttl) or not cls._embeddings:
+                try:
+                    cls._embeddings = get_employee_embeddings()
+                    cls._last_loaded = now
+                except Exception:
+                    pass
+            return cls._embeddings
+
+    @classmethod
+    def invalidate(cls):
+        with cls._lock:
+            cls._last_loaded = 0.0
+
+
+class SettingsCache:
+    _lock = threading.Lock()
+    _settings: Dict[str, str] = {}
+    _last_loaded: float = 0.0
+    _ttl: float = 3.0
+
+    @classmethod
+    def get(cls, key: str, default: str = "") -> str:
+        now = time.time()
+        with cls._lock:
+            if (now - cls._last_loaded > cls._ttl) or not cls._settings:
+                try:
+                    cls._settings = {
+                        "cosine_threshold": get_setting("cosine_threshold", "0.38"),
+                        "detector_score_threshold": get_setting("detector_score_threshold", "0.58"),
+                        "cooldown_minutes": get_setting("cooldown_minutes", "30"),
+                        "attendance_mode": get_setting("attendance_mode", "daily_once"),
+                        "event_cooldown_minutes": get_setting("event_cooldown_minutes", "3")
+                    }
+                    cls._last_loaded = now
+                except Exception:
+                    pass
+            return cls._settings.get(key, default)
+
+    @classmethod
+    def invalidate(cls):
+        with cls._lock:
+            cls._last_loaded = 0.0
+
+
 class CameraStream:
     def __init__(self, cam_id: str, name: str, source: str, frame_skip: int = 2, target_w: int = 640, target_h: int = 360, face_engine: Optional[FaceEngine] = None):
         self.cam_id = cam_id
@@ -43,8 +97,8 @@ class CameraStream:
         self.target_h = target_h
         
         # Dedicated thread-isolated FaceEngine per stream to prevent multi-threading DNN corruption
-        det_score = float(get_setting("detector_score_threshold", "0.65"))
-        cos_score = float(get_setting("cosine_threshold", "0.375"))
+        det_score = float(SettingsCache.get("detector_score_threshold", "0.58"))
+        cos_score = float(SettingsCache.get("cosine_threshold", "0.38"))
         self.face_engine = FaceEngine.create_stream_engine(
             score_threshold=det_score,
             cosine_threshold=cos_score,
@@ -198,21 +252,25 @@ class CameraStream:
             annotated_frame = resized_frame.copy()
 
             if self.face_engine is not None:
-                # Face detection runs every `frame_skip` frames
+                is_detection_frame = (self.frame_counter % self.frame_skip == 0)
                 detected_faces = None
-                if self.frame_counter % self.frame_skip == 0:
+                if is_detection_frame:
                     detected_faces = self.face_engine.detect_faces(resized_frame)
 
-                tracks = self.tracker.update(detected_faces)
-                known_employees = get_employee_embeddings()
+                tracks = self.tracker.update(detected_faces, is_detection_frame=is_detection_frame)
+                known_employees = EmployeeEmbeddingCache.get_embeddings()
                 
-                # Fetch threshold and cooldown settings
+                # Fetch threshold and cooldown settings from memory cache
                 try:
-                    cos_thresh = float(get_setting("cosine_threshold", "0.375"))
-                    cooldown_mins = int(get_setting("cooldown_minutes", "30"))
-                except ValueError:
-                    cos_thresh = 0.375
+                    cos_thresh = float(SettingsCache.get("cosine_threshold", "0.38"))
+                    cooldown_mins = int(SettingsCache.get("cooldown_minutes", "30"))
+                    att_mode = SettingsCache.get("attendance_mode", "daily_once")
+                    event_cooldown_mins = int(SettingsCache.get("event_cooldown_minutes", "3"))
+                except (ValueError, TypeError):
+                    cos_thresh = 0.38
                     cooldown_mins = 30
+                    att_mode = "daily_once"
+                    event_cooldown_mins = 3
 
                 # Process tracks
                 for track in tracks:
@@ -223,41 +281,44 @@ class CameraStream:
                     h = max(1, min(h, cur_target_h - y))
 
                     # 1. Real-time Face Covering Analysis (Mask / Hijab / Niqab)
-                    cov_res = FaceCoveringDetector.analyze(resized_frame, track.bbox)
-                    track.update_covering(cov_res)
+                    if is_detection_frame:
+                        cov_res = FaceCoveringDetector.analyze(resized_frame, track.bbox)
+                        track.update_covering(cov_res)
 
-                    # Process biometric recognition if face meets minimum size (38px)
+                    # Process biometric recognition if on detection frame and face meets min size (24px)
                     min_face_dim = min(w, h)
-                    if not track.is_recognized and known_employees and min_face_dim >= 38:
+                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 24:
                         try:
                             # Align & extract 128-d feature
                             aligned_face, feature = self.face_engine.extract_feature(resized_frame, track.face_data)
                             match_emp, score = self.face_engine.match_face(feature, known_employees, cos_thresh, is_covered=track.is_covered)
 
                             # Multi-frame consensus verification
-                            is_confirmed = track.add_recognition_observation(match_emp, score)
+                            is_confirmed = track.add_recognition_observation(match_emp, score, cos_threshold=cos_thresh)
 
                             if is_confirmed and not track.logged_attendance:
                                 today_str = time.strftime("%Y-%m-%d")
-                                already_has_att = has_attendance_today(track.employee_id, today_str)
+                                if att_mode == "daily_once":
+                                    should_log_att = not has_attendance_today(track.employee_id, today_str)
+                                else:
+                                    should_log_att = not is_in_cooldown(track.employee_id, cooldown_mins)
 
-                                if not already_has_att:
-                                    # FIRST DETECTION TODAY: Save to official ATTENDANCE LOG!
-                                    snap_name = f"att_{track.employee_id}_{int(time.time())}.jpg"
-                                    snap_path = os.path.join(SNAPSHOTS_DIR, snap_name)
-                                    pad_x = int(w * 0.30)
-                                    pad_y = int(h * 0.30)
-                                    sx1 = max(0, x - pad_x)
-                                    sy1 = max(0, y - pad_y)
-                                    sx2 = min(cur_target_w, x + w + pad_x)
-                                    sy2 = min(cur_target_h, y + h + pad_y)
-                                    face_crop = resized_frame[sy1:sy2, sx1:sx2]
-                                    snap_b64 = ""
-                                    if face_crop.size > 0:
-                                        cv2.imwrite(snap_path, face_crop)
-                                        snap_b64 = crop_to_base64(face_crop)
+                                snap_name = f"att_{track.employee_id}_{int(time.time())}.jpg"
+                                snap_path = os.path.join(SNAPSHOTS_DIR, snap_name)
+                                pad_x = int(w * 0.30)
+                                pad_y = int(h * 0.30)
+                                sx1 = max(0, x - pad_x)
+                                sy1 = max(0, y - pad_y)
+                                sx2 = min(cur_target_w, x + w + pad_x)
+                                sy2 = min(cur_target_h, y + h + pad_y)
+                                face_crop = resized_frame[sy1:sy2, sx1:sx2]
+                                snap_b64 = ""
+                                if face_crop.size > 0:
+                                    cv2.imwrite(snap_path, face_crop)
+                                    snap_b64 = crop_to_base64(face_crop)
 
-                                    # Record in official Attendance Ledger WITH covering status
+                                if should_log_att:
+                                    # FIRST DETECTION TODAY / NEW INTERVAL: Save to official ATTENDANCE LOG!
                                     log_attendance(
                                         employee_id=track.employee_id,
                                         employee_name=track.recognized_name,
@@ -268,7 +329,6 @@ class CameraStream:
                                         snapshot_image=snap_b64,
                                         covering_type=track.covering_type
                                     )
-                                    # Also record the initial movement event
                                     ev_type = "First Check-In (Attendance Marked)"
                                     if track.covering_type != "Normal":
                                         ev_type += f" [{track.covering_type}]"
@@ -286,28 +346,8 @@ class CameraStream:
                                         is_alert=0
                                     )
                                 else:
-                                    # REAPPEARED IN FRONT OF CAMERA LATER: DO NOT SAVE IN ATTENDANCE LOG!
-                                    # Instead save in separate Surveillance "detection_events" section
-                                    try:
-                                        event_cooldown_mins = int(get_setting("event_cooldown_minutes", "3"))
-                                    except Exception:
-                                        event_cooldown_mins = 3
-
+                                    # REAPPEARED IN FRONT OF CAMERA LATER: Save in Surveillance "detection_events" section
                                     if not is_in_event_cooldown(track.employee_id, event_cooldown_mins):
-                                        snap_name = f"event_{track.employee_id}_{int(time.time())}.jpg"
-                                        snap_path = os.path.join(SNAPSHOTS_DIR, snap_name)
-                                        pad_x = int(w * 0.30)
-                                        pad_y = int(h * 0.30)
-                                        sx1 = max(0, x - pad_x)
-                                        sy1 = max(0, y - pad_y)
-                                        sx2 = min(cur_target_w, x + w + pad_x)
-                                        sy2 = min(cur_target_h, y + h + pad_y)
-                                        face_crop = resized_frame[sy1:sy2, sx1:sx2]
-                                        snap_b64 = ""
-                                        if face_crop.size > 0:
-                                            cv2.imwrite(snap_path, face_crop)
-                                            snap_b64 = crop_to_base64(face_crop)
-
                                         ev_type = "Re-detection / Passage"
                                         if track.covering_type != "Normal":
                                             ev_type += f" [{track.covering_type}]"
@@ -325,11 +365,11 @@ class CameraStream:
                                             is_alert=0
                                         )
                                 track.logged_attendance = True
-                        except Exception as e:
+                        except Exception:
                             pass
 
-                    # Capture & store unknown face snapshot once per track (38px minimum, confirmed across 5+ frames)
-                    if not track.is_recognized and not track.logged_unknown and track.frames_seen >= 5 and min_face_dim >= 38:
+                    # Capture & store unknown face snapshot once per track (confirmed across 8+ frames, dim >= 26px)
+                    if not track.is_recognized and not track.logged_unknown and track.frames_seen >= 8 and min_face_dim >= 26:
                         try:
                             u_snap_name = f"unknown_{self.cam_id}_{int(time.time() * 1000)}.jpg"
                             u_snap_path = os.path.join(UNKNOWN_DIR, u_snap_name)
@@ -372,7 +412,7 @@ class CameraStream:
                                         is_alert=1
                                     )
                             track.logged_unknown = True
-                        except Exception as e:
+                        except Exception:
                             pass
 
                     # Visual bounding boxes & status pills

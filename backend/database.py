@@ -169,10 +169,10 @@ def init_db():
 
     # Default settings calibrated for multi-camera CCTV environments + Supabase Sync
     default_settings = {
-        "cosine_threshold": "0.375",  # Calibrated SFace threshold: rejects cross-person false positives
+        "cosine_threshold": "0.38",   # Calibrated SFace threshold: recognizes CCTV faces smoothly while rejecting strangers
         "cooldown_minutes": "30",     # Do not re-log same person within 30 mins
-        "detector_score_threshold": "0.65", # Robust surveillance detection threshold
-        "attendance_mode": "entry_exit", # can be 'daily_once' or 'interval'
+        "detector_score_threshold": "0.58", # Robust surveillance detection threshold for moving corridor faces
+        "attendance_mode": "daily_once", # can be 'daily_once' or 'interval'
         "supabase_url": "",           # Cloud project URL (e.g. https://xyz.supabase.co)
         "supabase_key": "",           # Anon public / service key
         "supabase_sync_enabled": "1", # 1 = Enabled, 0 = Offline only
@@ -181,6 +181,20 @@ def init_db():
     
     for k, v in default_settings.items():
         cursor.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
+
+    # Auto-calibrate if legacy over-strict thresholds exist in database
+    try:
+        cursor.execute("SELECT value FROM system_settings WHERE key = 'cosine_threshold'")
+        c_row = cursor.fetchone()
+        if c_row and float(c_row["value"]) >= 0.45:
+            cursor.execute("UPDATE system_settings SET value = '0.38' WHERE key = 'cosine_threshold'")
+
+        cursor.execute("SELECT value FROM system_settings WHERE key = 'detector_score_threshold'")
+        d_row = cursor.fetchone()
+        if d_row and float(d_row["value"]) >= 0.65:
+            cursor.execute("UPDATE system_settings SET value = '0.58' WHERE key = 'detector_score_threshold'")
+    except Exception:
+        pass
         
     # Default 4 cameras (RTSP templates ready for Dahua/Hikvision NVRs)
     default_cameras = [

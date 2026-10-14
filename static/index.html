@@ -824,20 +824,20 @@
                             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-300 mb-1">Detection Score Threshold</label>
-                                    <input type="number" id="cfgDetectorThresh" step="0.05" min="0.5" max="0.99" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
-                                    <span class="text-[11px] text-slate-500">Default: 0.80. Prevents false positive noise.</span>
+                                    <input type="number" id="cfgDetectorThresh" step="0.02" min="0.30" max="0.90" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                    <span class="text-[11px] text-slate-500">Recommended: 0.58. Calibrated for CCTV angles and movement.</span>
                                 </div>
 
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-300 mb-1">Cosine Similarity Match</label>
-                                    <input type="number" id="cfgCosineThresh" step="0.01" min="0.2" max="0.8" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
-                                    <span class="text-[11px] text-slate-500">Default: 0.40. Higher = stricter identity match.</span>
+                                    <input type="number" id="cfgCosineThresh" step="0.01" min="0.30" max="0.70" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
+                                    <span class="text-[11px] text-slate-500">Recommended: 0.38. High accuracy recognition for enrolled staff.</span>
                                 </div>
 
                                 <div>
                                     <label class="block text-xs font-semibold text-slate-300 mb-1">Cooldown (Minutes)</label>
                                     <input type="number" id="cfgCooldown" min="1" max="1440" class="w-full bg-slate-950 border border-slate-800 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-indigo-500">
-                                    <span class="text-[11px] text-slate-500">Prevents repeated duplicate logs.</span>
+                                    <span class="text-[11px] text-slate-500">Prevents repeated duplicate logs (e.g. 30 mins).</span>
                                 </div>
                             </div>
 

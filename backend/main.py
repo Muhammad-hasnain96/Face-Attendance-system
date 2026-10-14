@@ -57,12 +57,12 @@ init_db()
 init_auth_tables()
 
 from .face_engine import FaceEngine
-from .stream_manager import StreamManager
+from .stream_manager import StreamManager, EmployeeEmbeddingCache, SettingsCache
 from .supabase_sync import supabase_sync
 
 # Initialize Face Engine
-detector_thresh = float(get_setting("detector_score_threshold", "0.65"))
-cosine_thresh = float(get_setting("cosine_threshold", "0.375"))
+detector_thresh = float(get_setting("detector_score_threshold", "0.58"))
+cosine_thresh = float(get_setting("cosine_threshold", "0.38"))
 face_engine = FaceEngine(score_threshold=detector_thresh, cosine_threshold=cosine_thresh)
 
 # Initialize Stream Manager
@@ -590,6 +590,8 @@ async def register_employee(
         cred_ok, cred_msg = set_employee_credentials(employee_id, login_username, login_password, name)
         credentials_msg = cred_msg
 
+    EmployeeEmbeddingCache.invalidate()
+
     return {
         "success": True,
         "name": name,
@@ -627,6 +629,7 @@ async def add_faces_to_employee(
     if enrolled_count == 0:
         raise HTTPException(status_code=400, detail="; ".join(errors) if errors else "No face detected.")
 
+    EmployeeEmbeddingCache.invalidate()
     return {"success": True, "enrolled_faces_count": enrolled_count, "warnings": errors if errors else None}
 
 @app.get("/api/employees/{employee_id}/faces")
@@ -636,12 +639,14 @@ def list_employee_faces(employee_id: str):
 @app.delete("/api/faces/{face_id}")
 def remove_face(face_id: int):
     delete_employee_face(face_id)
+    EmployeeEmbeddingCache.invalidate()
     return {"success": True, "message": "Face sample deleted"}
 
 @app.delete("/api/employees/{employee_id}")
 def remove_employee(employee_id: str):
     emp_clean = employee_id.strip().upper()
     delete_employee(emp_clean)
+    EmployeeEmbeddingCache.invalidate()
     supabase_sync.sync_delete_record("employees", {"employee_id": emp_clean})
     return {"success": True, "message": f"Employee {emp_clean} deleted"}
 
@@ -781,6 +786,7 @@ def assign_unknown_to_employee(unknown_id: int, data: dict):
     delete_unknown_face(unknown_id)
     conn.close()
     
+    EmployeeEmbeddingCache.invalidate()
     return {"success": True, "message": f"Successfully enrolled CCTV angle for employee ID {emp_id}!"}
 
 
@@ -823,9 +829,9 @@ def save_supabase_config(data: dict):
 @app.get("/api/settings")
 def get_system_settings():
     return {
-        "cosine_threshold": get_setting("cosine_threshold", "0.50"),
+        "cosine_threshold": get_setting("cosine_threshold", "0.38"),
         "cooldown_minutes": get_setting("cooldown_minutes", "30"),
-        "detector_score_threshold": get_setting("detector_score_threshold", "0.70"),
+        "detector_score_threshold": get_setting("detector_score_threshold", "0.58"),
         "supabase_url": get_setting("supabase_url", ""),
         "supabase_key": get_setting("supabase_key", ""),
         "supabase_sync_enabled": get_setting("supabase_sync_enabled", "1") == "1",
@@ -857,6 +863,7 @@ def update_system_settings(data: dict):
     if "supabase_sync_enabled" in data:
         update_setting("supabase_sync_enabled", "1" if data["supabase_sync_enabled"] else "0")
         
+    SettingsCache.invalidate()
     supabase_sync.get_client(force_refresh=True)
     return {"success": True, "message": "Settings updated successfully"}
 
