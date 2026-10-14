@@ -3,6 +3,7 @@ import cv2
 import time
 import io
 import csv
+import base64
 import numpy as np
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Response, Request
 from fastapi.responses import StreamingResponse, FileResponse, JSONResponse
@@ -25,6 +26,7 @@ from .database import (
     get_detection_events,
     delete_detection_event,
     get_unknown_faces,
+    get_unknown_face_by_id,
     delete_unknown_face,
     get_cameras,
     update_camera,
@@ -748,34 +750,38 @@ def assign_unknown_to_employee(unknown_id: int, data: dict):
     if not emp_id:
         raise HTTPException(status_code=400, detail="Employee ID is required")
         
-    conn = get_connection()
-    c = conn.cursor()
-    c.execute("SELECT snapshot_path FROM unknown_faces WHERE id = ?", (unknown_id,))
-    row = c.fetchone()
-    
-    if not row or not row["snapshot_path"]:
-        conn.close()
+    row = get_unknown_face_by_id(unknown_id)
+    if not row:
         raise HTTPException(status_code=404, detail="Unknown face snapshot not found")
         
-    snap_file = row["snapshot_path"]
-    snap_full_path = os.path.join(UNKNOWN_DIR, snap_file)
-    if not os.path.exists(snap_full_path):
-        conn.close()
-        raise HTTPException(status_code=404, detail="Snapshot file not found on disk")
-        
-    img = cv2.imread(snap_full_path)
+    img = None
+    snap_file = row.get("snapshot_path")
+    if snap_file:
+        snap_full_path = os.path.join(UNKNOWN_DIR, snap_file)
+        if os.path.exists(snap_full_path):
+            img = cv2.imread(snap_full_path)
+            
+    # Fallback to base64 snapshot if file is missing on disk
+    if img is None and row.get("snapshot_image"):
+        try:
+            b64_str = row["snapshot_image"]
+            if "," in b64_str:
+                b64_str = b64_str.split(",", 1)[1]
+            img_bytes = base64.b64decode(b64_str)
+            nparr = np.frombuffer(img_bytes, np.uint8)
+            img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        except Exception as e:
+            print(f"[AssignUnknown] Error decoding base64 image: {e}")
+            
     if img is None:
-        conn.close()
-        raise HTTPException(status_code=400, detail="Cannot read snapshot image")
+        raise HTTPException(status_code=404, detail="Snapshot image file or base64 data not found")
         
     existing = get_employee_faces(emp_id)
     if len(existing) >= 15:
-        conn.close()
         raise HTTPException(status_code=400, detail="Employee already reached maximum 15 face angles limit")
         
     success, msg, aligned_face, feature, final_img = face_engine.enroll_face(img)
     if not success or feature is None:
-        conn.close()
         raise HTTPException(status_code=400, detail=f"Cannot extract face landmarks: {msg}")
     
     save_filename = f"{emp_id}_{int(time.time()*1000)}_cctv.jpeg"
@@ -784,7 +790,10 @@ def assign_unknown_to_employee(unknown_id: int, data: dict):
     
     add_employee_face(emp_id, save_filename, feature)
     delete_unknown_face(unknown_id)
-    conn.close()
+    try:
+        supabase_sync.sync_delete_record("unknown_faces", {"local_id": unknown_id})
+    except Exception:
+        pass
     
     EmployeeEmbeddingCache.invalidate()
     return {"success": True, "message": f"Successfully enrolled CCTV angle for employee ID {emp_id}!"}
