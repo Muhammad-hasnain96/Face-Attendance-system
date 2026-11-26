@@ -1,18 +1,21 @@
-# Production Dockerfile for VisionAttend AI Face Attendance
+# Production Dockerfile for DigitalSofts AI Face Attendance & Surveillance
 FROM python:3.10-slim
 
-# Prevent Python from writing .pyc files and enable unbuffered output
+# Prevent Python from writing .pyc files, enable unbuffered output, set Pakistan Standard Time (PKT)
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PORT=8000
+ENV TZ=Asia/Karachi
 
-# Install system dependencies required by OpenCV and video processing
+# Install system dependencies required by OpenCV, video processing, and timezone data
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    tzdata \
     libgl1 \
     libglib2.0-0 \
     libgomp1 \
     ffmpeg \
     curl \
+    && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

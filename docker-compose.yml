@@ -12,6 +12,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - PORT=8000
+      - TZ=Asia/Karachi
     volumes:
       # Persistent SQLite database, settings & staff face samples
       - vision_data:/app/data

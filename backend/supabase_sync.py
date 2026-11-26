@@ -14,6 +14,7 @@ except ImportError:
 
 from backend.database import (
     get_setting, update_setting,
+    get_pkt_now,
     get_unsynced_employees, mark_employees_synced,
     get_unsynced_attendance_logs, mark_attendance_logs_synced,
     get_unsynced_detection_events, mark_detection_events_synced,
@@ -183,14 +184,18 @@ class SupabaseSyncService:
                 # 1. Sync Employees
                 unsynced_emp = get_unsynced_employees(limit=100)
                 if unsynced_emp:
+                    has_emp_comp = self._has_column(client, "employees", "company_id")
                     emp_payload = []
                     for e in unsynced_emp:
-                        emp_payload.append({
+                        emp_row = {
                             "employee_id": e["employee_id"],
                             "name": e["name"],
                             "department": e.get("department", "General"),
                             "photo_path": e.get("photo_path", "")
-                        })
+                        }
+                        if has_emp_comp:
+                            emp_row["company_id"] = e.get("company_id", "default-company")
+                        emp_payload.append(emp_row)
                     try:
                         client.table("employees").upsert(emp_payload, on_conflict="employee_id").execute()
                         mark_employees_synced([e["employee_id"] for e in unsynced_emp])
@@ -198,11 +203,15 @@ class SupabaseSyncService:
                     except Exception as e:
                         errors.append(f"Employees: {str(e)}")
 
-                # 2. Sync Official Attendance Logs (Includes Snapshot Image & Covering Type)
+                # 2. Sync Official Attendance Logs (Includes Snapshot Image, Covering Type, Punch Type, Shift Status, Work Hours)
                 unsynced_att = get_unsynced_attendance_logs(limit=250)
                 if unsynced_att:
                     has_att_img = self._has_column(client, "attendance_logs", "snapshot_image")
                     has_att_cov = self._has_column(client, "attendance_logs", "covering_type")
+                    has_punch_type = self._has_column(client, "attendance_logs", "punch_type")
+                    has_shift_status = self._has_column(client, "attendance_logs", "shift_status")
+                    has_work_hours = self._has_column(client, "attendance_logs", "work_hours")
+                    has_att_comp = self._has_column(client, "attendance_logs", "company_id")
                     att_payload = []
                     for a in unsynced_att:
                         row = {
@@ -215,12 +224,20 @@ class SupabaseSyncService:
                             "snapshot_path": a.get("snapshot_path", ""),
                             "date": a["date"],
                             "time": a["time"],
-                            "timestamp": a.get("timestamp") or datetime.now().isoformat()
+                            "timestamp": a.get("timestamp") or get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
                         }
                         if has_att_img:
                             row["snapshot_image"] = a.get("snapshot_image", "")
                         if has_att_cov:
                             row["covering_type"] = a.get("covering_type", "Normal")
+                        if has_punch_type:
+                            row["punch_type"] = a.get("punch_type", "IN")
+                        if has_shift_status:
+                            row["shift_status"] = a.get("shift_status", "On-Time")
+                        if has_work_hours:
+                            row["work_hours"] = float(a.get("work_hours", 0.0) or 0.0)
+                        if has_att_comp:
+                            row["company_id"] = a.get("company_id", "default-company")
                         att_payload.append(row)
                     try:
                         client.table("attendance_logs").upsert(att_payload, on_conflict="employee_id,date,time").execute()
@@ -235,6 +252,7 @@ class SupabaseSyncService:
                     has_ev_img = self._has_column(client, "detection_events", "snapshot_image")
                     has_ev_cov = self._has_column(client, "detection_events", "covering_type")
                     has_ev_alert = self._has_column(client, "detection_events", "is_alert")
+                    has_ev_comp = self._has_column(client, "detection_events", "company_id")
                     events_payload = []
                     for ev in unsynced_events:
                         row = {
@@ -248,7 +266,7 @@ class SupabaseSyncService:
                             "date": ev["date"],
                             "time": ev["time"],
                             "event_type": ev.get("event_type", "Passage / Re-entry"),
-                            "timestamp": ev.get("timestamp") or datetime.now().isoformat()
+                            "timestamp": ev.get("timestamp") or get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
                         }
                         if has_ev_img:
                             row["snapshot_image"] = ev.get("snapshot_image", "")
@@ -256,6 +274,8 @@ class SupabaseSyncService:
                             row["covering_type"] = ev.get("covering_type", "Normal")
                         if has_ev_alert:
                             row["is_alert"] = int(ev.get("is_alert", 0))
+                        if has_ev_comp:
+                            row["company_id"] = ev.get("company_id", "default-company")
                         events_payload.append(row)
                     try:
                         client.table("detection_events").upsert(events_payload, on_conflict="employee_id,date,time,camera_id").execute()
@@ -270,6 +290,7 @@ class SupabaseSyncService:
                     has_unk_img = self._has_column(client, "unknown_faces", "snapshot_image")
                     has_unk_cov = self._has_column(client, "unknown_faces", "covering_type")
                     has_unk_alert = self._has_column(client, "unknown_faces", "is_alert")
+                    has_unk_comp = self._has_column(client, "unknown_faces", "company_id")
                     unknown_payload = []
                     for u in unsynced_unknown:
                         row = {
@@ -280,7 +301,7 @@ class SupabaseSyncService:
                             "confidence": float(u["confidence"] or 0.0),
                             "date": u["date"],
                             "time": u["time"],
-                            "timestamp": u.get("timestamp") or datetime.now().isoformat()
+                            "timestamp": u.get("timestamp") or get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
                         }
                         if has_unk_img:
                             row["snapshot_image"] = u.get("snapshot_image", "")
@@ -288,6 +309,8 @@ class SupabaseSyncService:
                             row["covering_type"] = u.get("covering_type", "Normal")
                         if has_unk_alert:
                             row["is_alert"] = int(u.get("is_alert", 0))
+                        if has_unk_comp:
+                            row["company_id"] = u.get("company_id", "default-company")
                         unknown_payload.append(row)
                     try:
                         client.table("unknown_faces").upsert(unknown_payload, on_conflict="snapshot_path").execute()
@@ -297,7 +320,7 @@ class SupabaseSyncService:
                         errors.append(f"Unknowns: {str(e)}")
 
                 self.is_online = True
-                self.last_sync_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                self.last_sync_time = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
                 update_setting("last_sync_time", self.last_sync_time)
                 
                 if errors:

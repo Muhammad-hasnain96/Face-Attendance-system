@@ -11,12 +11,15 @@ from .face_covering import FaceCoveringDetector
 from .database import (
     get_employee_embeddings,
     is_in_cooldown,
+    is_in_punch_cooldown,
+    get_last_punch_today,
     log_attendance,
     log_unknown_face,
     has_attendance_today,
     is_in_event_cooldown,
     log_detection_event,
     get_setting,
+    get_pkt_now,
     SNAPSHOTS_DIR,
     UNKNOWN_DIR
 )
@@ -35,70 +38,94 @@ def crop_to_base64(crop: np.ndarray) -> str:
 
 class EmployeeEmbeddingCache:
     _lock = threading.Lock()
-    _embeddings: List[Dict] = []
-    _last_loaded: float = 0.0
+    _embeddings_by_company: Dict[str, List[Dict]] = {}
+    _last_loaded: Dict[str, float] = {}
     _ttl: float = 3.0  # Reload at most every 3 seconds
 
     @classmethod
-    def get_embeddings(cls, force: bool = False) -> List[Dict]:
+    def get_embeddings(cls, company_id: Optional[str] = None, force: bool = False) -> List[Dict]:
+        cid = company_id or "default-company"
         now = time.time()
         with cls._lock:
-            if force or (now - cls._last_loaded > cls._ttl) or not cls._embeddings:
+            last = cls._last_loaded.get(cid, 0.0)
+            if force or (now - last > cls._ttl) or cid not in cls._embeddings_by_company:
                 try:
-                    cls._embeddings = get_employee_embeddings()
-                    cls._last_loaded = now
+                    cls._embeddings_by_company[cid] = get_employee_embeddings(company_id=cid)
+                    cls._last_loaded[cid] = now
                 except Exception:
                     pass
-            return cls._embeddings
+            return cls._embeddings_by_company.get(cid, [])
 
     @classmethod
-    def invalidate(cls):
+    def invalidate(cls, company_id: Optional[str] = None):
         with cls._lock:
-            cls._last_loaded = 0.0
+            if company_id:
+                cls._last_loaded[company_id] = 0.0
+            else:
+                cls._last_loaded.clear()
+                cls._embeddings_by_company.clear()
 
 
 class SettingsCache:
     _lock = threading.Lock()
-    _settings: Dict[str, str] = {}
-    _last_loaded: float = 0.0
+    _company_settings: Dict[str, Dict[str, str]] = {}
+    _last_loaded: Dict[str, float] = {}
     _ttl: float = 3.0
 
     @classmethod
-    def get(cls, key: str, default: str = "") -> str:
+    def get(cls, key: str, default: str = "", company_id: str = "default-company") -> str:
+        cid = company_id or "default-company"
         now = time.time()
         with cls._lock:
-            if (now - cls._last_loaded > cls._ttl) or not cls._settings:
+            last = cls._last_loaded.get(cid, 0.0)
+            if (now - last > cls._ttl) or (cid not in cls._company_settings):
                 try:
-                    cls._settings = {
-                        "cosine_threshold": get_setting("cosine_threshold", "0.36"),
-                        "detector_score_threshold": get_setting("detector_score_threshold", "0.58"),
-                        "cooldown_minutes": get_setting("cooldown_minutes", "30"),
-                        "attendance_mode": get_setting("attendance_mode", "daily_once"),
-                        "event_cooldown_minutes": get_setting("event_cooldown_minutes", "3")
+                    cls._company_settings[cid] = {
+                        "cosine_threshold": get_setting("cosine_threshold", "0.36", company_id=cid),
+                        "detector_score_threshold": get_setting("detector_score_threshold", "0.58", company_id=cid),
+                        "cooldown_minutes": get_setting("cooldown_minutes", "30", company_id=cid),
+                        "attendance_mode": get_setting("attendance_mode", "entry_exit", company_id=cid),
+                        "event_cooldown_minutes": get_setting("event_cooldown_minutes", "3", company_id=cid),
+                        "entry_camera_id": get_setting("entry_camera_id", "cam_1", company_id=cid),
+                        "exit_camera_id": get_setting("exit_camera_id", "cam_3", company_id=cid),
+                        "punch_cooldown_minutes": get_setting("punch_cooldown_minutes", "5", company_id=cid),
+                        "shift_name": get_setting("shift_name", "General Morning Shift", company_id=cid),
+                        "shift_start": get_setting("shift_start", "09:00", company_id=cid),
+                        "shift_end": get_setting("shift_end", "18:00", company_id=cid),
+                        "grace_minutes": get_setting("grace_minutes", "15", company_id=cid),
+                        "short_leave_minutes": get_setting("short_leave_minutes", "30", company_id=cid),
+                        "full_day_hours": get_setting("full_day_hours", "8.0", company_id=cid),
+                        "half_day_hours": get_setting("half_day_hours", "4.0", company_id=cid)
                     }
-                    cls._last_loaded = now
+                    cls._last_loaded[cid] = now
                 except Exception:
                     pass
-            return cls._settings.get(key, default)
+            return cls._company_settings.get(cid, {}).get(key, default)
 
     @classmethod
-    def invalidate(cls):
+    def invalidate(cls, company_id: Optional[str] = None):
         with cls._lock:
-            cls._last_loaded = 0.0
+            if company_id:
+                cls._last_loaded.pop(company_id, None)
+                cls._company_settings.pop(company_id, None)
+            else:
+                cls._last_loaded.clear()
+                cls._company_settings.clear()
 
 
 class CameraStream:
-    def __init__(self, cam_id: str, name: str, source: str, frame_skip: int = 2, target_w: int = 640, target_h: int = 360, face_engine: Optional[FaceEngine] = None):
+    def __init__(self, cam_id: str, name: str, source: str, frame_skip: int = 2, target_w: int = 640, target_h: int = 360, face_engine: Optional[FaceEngine] = None, company_id: str = "default-company"):
         self.cam_id = cam_id
         self.name = name
         self.source = source
+        self.company_id = company_id or "default-company"
         self.frame_skip = max(1, frame_skip)
         self.target_w = target_w
         self.target_h = target_h
         
         # Dedicated thread-isolated FaceEngine per stream to prevent multi-threading DNN corruption
-        det_score = float(SettingsCache.get("detector_score_threshold", "0.58"))
-        cos_score = float(SettingsCache.get("cosine_threshold", "0.38"))
+        det_score = float(SettingsCache.get("detector_score_threshold", "0.58", company_id=self.company_id))
+        cos_score = float(SettingsCache.get("cosine_threshold", "0.38", company_id=self.company_id))
         self.face_engine = FaceEngine.create_stream_engine(
             score_threshold=det_score,
             cosine_threshold=cos_score,
@@ -258,14 +285,14 @@ class CameraStream:
                     detected_faces = self.face_engine.detect_faces(resized_frame)
 
                 tracks = self.tracker.update(detected_faces, is_detection_frame=is_detection_frame)
-                known_employees = EmployeeEmbeddingCache.get_embeddings()
+                known_employees = EmployeeEmbeddingCache.get_embeddings(company_id=self.company_id)
                 
                 # Fetch threshold and cooldown settings from memory cache
                 try:
-                    cos_thresh = float(SettingsCache.get("cosine_threshold", "0.38"))
-                    cooldown_mins = int(SettingsCache.get("cooldown_minutes", "30"))
-                    att_mode = SettingsCache.get("attendance_mode", "daily_once")
-                    event_cooldown_mins = int(SettingsCache.get("event_cooldown_minutes", "3"))
+                    cos_thresh = float(SettingsCache.get("cosine_threshold", "0.38", company_id=self.company_id))
+                    cooldown_mins = int(SettingsCache.get("cooldown_minutes", "30", company_id=self.company_id))
+                    att_mode = SettingsCache.get("attendance_mode", "daily_once", company_id=self.company_id)
+                    event_cooldown_mins = int(SettingsCache.get("event_cooldown_minutes", "3", company_id=self.company_id))
                 except (ValueError, TypeError):
                     cos_thresh = 0.38
                     cooldown_mins = 30
@@ -297,12 +324,15 @@ class CameraStream:
                             is_confirmed = track.add_recognition_observation(match_emp, score, cos_threshold=cos_thresh)
 
                             if is_confirmed and not track.logged_attendance:
-                                today_str = time.strftime("%Y-%m-%d")
-                                if att_mode == "daily_once":
-                                    should_log_att = not has_attendance_today(track.employee_id, today_str)
-                                else:
-                                    should_log_att = not is_in_cooldown(track.employee_id, cooldown_mins)
+                                today_str = get_pkt_now().strftime("%Y-%m-%d")
+                                entry_cam = SettingsCache.get("entry_camera_id", "cam_1", company_id=self.company_id)
+                                exit_cam = SettingsCache.get("exit_camera_id", "cam_3", company_id=self.company_id)
+                                punch_cooldown_mins = int(SettingsCache.get("punch_cooldown_minutes", "5", company_id=self.company_id))
 
+                                # Check last punch state for this employee today
+                                last_punch = get_last_punch_today(track.employee_id, today_str, company_id=self.company_id)
+
+                                # Snapshot extraction
                                 snap_name = f"att_{track.employee_id}_{int(time.time())}.jpg"
                                 snap_path = os.path.join(SNAPSHOTS_DIR, snap_name)
                                 pad_x = int(w * 0.30)
@@ -317,38 +347,111 @@ class CameraStream:
                                     cv2.imwrite(snap_path, face_crop)
                                     snap_b64 = crop_to_base64(face_crop)
 
-                                if should_log_att:
-                                    # FIRST DETECTION TODAY / NEW INTERVAL: Save to official ATTENDANCE LOG!
-                                    log_attendance(
-                                        employee_id=track.employee_id,
-                                        employee_name=track.recognized_name,
-                                        camera_id=self.cam_id,
-                                        camera_name=self.name,
-                                        confidence=track.confidence,
-                                        snapshot_path=snap_name,
-                                        snapshot_image=snap_b64,
-                                        covering_type=track.covering_type
-                                    )
-                                    ev_type = "First Check-In (Attendance Marked)"
-                                    if track.covering_type != "Normal":
-                                        ev_type += f" [{track.covering_type}]"
+                                # Determine Camera Role & Punch Action:
+                                # 1. Main Entrance (cam_1): Marks Check-In
+                                # 2. Exit Gate (cam_3): Marks Check-Out
+                                # 3. Other Cameras: General passage / movement logging
+                                is_entry_cam = (self.cam_id == entry_cam or "entrance" in self.name.lower() or "gate 1" in self.name.lower())
+                                is_exit_cam = (self.cam_id == exit_cam or "exit" in self.name.lower())
 
-                                    log_detection_event(
-                                        employee_id=track.employee_id,
-                                        employee_name=track.recognized_name,
-                                        camera_id=self.cam_id,
-                                        camera_name=self.name,
-                                        confidence=track.confidence,
-                                        snapshot_path=snap_name,
-                                        event_type=ev_type,
-                                        snapshot_image=snap_b64,
-                                        covering_type=track.covering_type,
-                                        is_alert=0
-                                    )
-                                else:
-                                    # REAPPEARED IN FRONT OF CAMERA LATER: Save in Surveillance "detection_events" section
-                                    if not is_in_event_cooldown(track.employee_id, event_cooldown_mins):
-                                        ev_type = "Re-detection / Passage"
+                                is_punched = False
+
+                                if is_entry_cam:
+                                    # Entry camera: Check-In logic
+                                    # Anti-bounce: Only block if employee ALREADY checked IN within punch_cooldown_mins
+                                    in_bounce = is_in_punch_cooldown(track.employee_id, punch_cooldown_mins, required_punch_type="IN", company_id=self.company_id)
+                                    can_checkin = False
+                                    if not in_bounce:
+                                        if last_punch is None or last_punch.get("punch_type") == "OUT":
+                                            can_checkin = True
+
+                                    if can_checkin:
+                                        log_id, s_status, _ = log_attendance(
+                                            employee_id=track.employee_id,
+                                            employee_name=track.recognized_name,
+                                            camera_id=self.cam_id,
+                                            camera_name=self.name,
+                                            confidence=track.confidence,
+                                            snapshot_path=snap_name,
+                                            snapshot_image=snap_b64,
+                                            covering_type=track.covering_type,
+                                            punch_type="IN",
+                                            company_id=self.company_id
+                                        )
+                                        ev_title = f"Check-In ({s_status})"
+                                        if track.covering_type != "Normal":
+                                            ev_title += f" [{track.covering_type}]"
+
+                                        log_detection_event(
+                                            employee_id=track.employee_id,
+                                            employee_name=track.recognized_name,
+                                            camera_id=self.cam_id,
+                                            camera_name=self.name,
+                                            confidence=track.confidence,
+                                            snapshot_path=snap_name,
+                                            event_type=ev_title,
+                                            snapshot_image=snap_b64,
+                                            covering_type=track.covering_type,
+                                            is_alert=0,
+                                            company_id=self.company_id
+                                        )
+                                        print(f" -> [Gate Control] Successfully marked CHECK-IN for {track.recognized_name} ({track.employee_id}) on {self.name}")
+                                        is_punched = True
+
+                                elif is_exit_cam:
+                                    # Exit camera: Check-Out logic
+                                    # Strict Rule: Check-Out ONLY allowed if employee has already checked IN today (last_punch == 'IN')
+                                    out_bounce = is_in_punch_cooldown(track.employee_id, punch_cooldown_mins, required_punch_type="OUT", company_id=self.company_id)
+                                    can_checkout = False
+                                    if not out_bounce:
+                                        # Must have an active CHECK-IN today
+                                        if last_punch is not None and last_punch.get("punch_type") == "IN":
+                                            can_checkout = True
+
+                                    if can_checkout:
+                                        log_id, s_status, w_hrs = log_attendance(
+                                            employee_id=track.employee_id,
+                                            employee_name=track.recognized_name,
+                                            camera_id=self.cam_id,
+                                            camera_name=self.name,
+                                            confidence=track.confidence,
+                                            snapshot_path=snap_name,
+                                            snapshot_image=snap_b64,
+                                            covering_type=track.covering_type,
+                                            punch_type="OUT",
+                                            company_id=self.company_id
+                                        )
+                                        ev_title = f"Check-Out ({s_status} • {w_hrs}h worked)"
+                                        if track.covering_type != "Normal":
+                                            ev_title += f" [{track.covering_type}]"
+
+                                        log_detection_event(
+                                            employee_id=track.employee_id,
+                                            employee_name=track.recognized_name,
+                                            camera_id=self.cam_id,
+                                            camera_name=self.name,
+                                            confidence=track.confidence,
+                                            snapshot_path=snap_name,
+                                            event_type=ev_title,
+                                            snapshot_image=snap_b64,
+                                            covering_type=track.covering_type,
+                                            is_alert=0,
+                                            company_id=self.company_id
+                                        )
+                                        print(f" -> [Gate Control] Successfully marked CHECK-OUT for {track.recognized_name} ({track.employee_id}) on {self.name} (Work: {w_hrs}h)")
+                                        is_punched = True
+                                    else:
+                                        if last_punch is None:
+                                            print(f" -> [Gate Control] Check-out blocked for {track.recognized_name}: No Check-In found today.")
+                                        elif last_punch.get("punch_type") == "OUT":
+                                            print(f" -> [Gate Control] Check-out skipped for {track.recognized_name}: Already checked OUT.")
+                                        else:
+                                            print(f" -> [Gate Control] Check-out skipped for {track.recognized_name} (out_bounce={out_bounce})")
+
+                                # If not a new IN/OUT punch, log as regular Surveillance Passage if event cooldown passed
+                                if not is_punched:
+                                    if not is_in_event_cooldown(track.employee_id, event_cooldown_mins, company_id=self.company_id):
+                                        ev_type = "Passage / Re-entry"
                                         if track.covering_type != "Normal":
                                             ev_type += f" [{track.covering_type}]"
 
@@ -362,7 +465,8 @@ class CameraStream:
                                             event_type=ev_type,
                                             snapshot_image=snap_b64,
                                             covering_type=track.covering_type,
-                                            is_alert=0
+                                            is_alert=0,
+                                            company_id=self.company_id
                                         )
                                 track.logged_attendance = True
                         except Exception:
@@ -393,7 +497,8 @@ class CameraStream:
                                     confidence=track.confidence,
                                     snapshot_image=u_b64,
                                     covering_type=track.covering_type,
-                                    is_alert=is_alert_flag
+                                    is_alert=is_alert_flag,
+                                    company_id=self.company_id
                                 )
 
                                 # If unknown person is wearing a face mask, generate a SECURITY ALERT!
@@ -409,7 +514,8 @@ class CameraStream:
                                         event_type=alert_title,
                                         snapshot_image=u_b64,
                                         covering_type="Mask",
-                                        is_alert=1
+                                        is_alert=1,
+                                        company_id=self.company_id
                                     )
                             track.logged_unknown = True
                         except Exception:
@@ -452,7 +558,7 @@ class CameraStream:
                 last_time = now
 
             cv2.putText(annotated_frame, f"{self.name} | {self.fps} FPS", (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 0), 2, cv2.LINE_AA)
-            cv2.putText(annotated_frame, time.strftime("%Y-%m-%d %H:%M:%S"), (10, cur_target_h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1, cv2.LINE_AA)
+            cv2.putText(annotated_frame, get_pkt_now().strftime("%Y-%m-%d %H:%M:%S PKT"), (10, cur_target_h - 12), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1, cv2.LINE_AA)
 
             # Encode JPEG for web streaming
             ret, jpeg = cv2.imencode(".jpg", annotated_frame, [int(cv2.IMWRITE_JPEG_QUALITY), 70])
@@ -486,7 +592,8 @@ class StreamManager:
                     frame_skip=cfg.get("frame_skip", 2),
                     target_w=cfg.get("target_width", 640),
                     target_h=cfg.get("target_height", 360),
-                    face_engine=self.face_engine
+                    face_engine=self.face_engine,
+                    company_id=cfg.get("company_id", "default-company")
                 )
                 stream.start()
                 self.streams[cam_id] = stream
@@ -505,7 +612,8 @@ class StreamManager:
                 frame_skip=cfg.get("frame_skip", 2),
                 target_w=cfg.get("target_width", 640),
                 target_h=cfg.get("target_height", 360),
-                face_engine=self.face_engine
+                face_engine=self.face_engine,
+                company_id=cfg.get("company_id", "default-company")
             )
             stream.start()
             self.streams[cam_id] = stream

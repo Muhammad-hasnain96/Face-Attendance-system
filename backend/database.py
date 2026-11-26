@@ -2,8 +2,15 @@ import os
 import sqlite3
 import base64
 import numpy as np
-from datetime import datetime
-from typing import List, Dict, Any, Optional
+from datetime import datetime, timezone, timedelta
+from typing import List, Dict, Any, Optional, Tuple
+
+# Pakistan Standard Time (PKT = UTC+5 / Asia/Karachi)
+PKT = timezone(timedelta(hours=5))
+
+def get_pkt_now() -> datetime:
+    """Returns the current datetime in Pakistan Standard Time (PKT, UTC+5)."""
+    return datetime.now(PKT)
 
 DB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "data"))
 DB_PATH = os.path.join(DB_DIR, "attendance.db")
@@ -15,7 +22,6 @@ os.makedirs(DB_DIR, exist_ok=True)
 os.makedirs(FACES_DIR, exist_ok=True)
 os.makedirs(SNAPSHOTS_DIR, exist_ok=True)
 os.makedirs(UNKNOWN_DIR, exist_ok=True)
-
 
 def image_file_to_base64(file_path: str) -> str:
     """Converts local image file to base64 data URI string for database storage."""
@@ -30,7 +36,6 @@ def image_file_to_base64(file_path: str) -> str:
         pass
     return ""
 
-
 def get_connection():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
@@ -39,21 +44,69 @@ def get_connection():
 def init_db():
     conn = get_connection()
     cursor = conn.cursor()
-    
+
+    # Companies / Multi-Tenant Master Table
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS companies (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        slug TEXT UNIQUE NOT NULL,
+        license_key TEXT UNIQUE NOT NULL,
+        max_cameras INTEGER DEFAULT 4,
+        max_employees INTEGER DEFAULT 100,
+        status TEXT DEFAULT 'active',
+        contact_email TEXT DEFAULT '',
+        contact_phone TEXT DEFAULT '',
+        plan TEXT DEFAULT 'Enterprise Pro',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
+    # Subscription Requests / Customer Onboarding Queue
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS subscription_requests (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        company_name TEXT NOT NULL,
+        slug TEXT NOT NULL,
+        contact_name TEXT NOT NULL,
+        email TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        plan_id TEXT NOT NULL DEFAULT 'pro',
+        plan_name TEXT NOT NULL DEFAULT 'Business Pro Plan',
+        billing_cycle TEXT NOT NULL DEFAULT 'monthly',
+        max_employees INTEGER DEFAULT 100,
+        max_cameras INTEGER DEFAULT 4,
+        notes TEXT DEFAULT '',
+        status TEXT DEFAULT 'pending',
+        admin_username TEXT DEFAULT NULL,
+        company_id TEXT DEFAULT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        approved_at TIMESTAMP DEFAULT NULL
+    )
+    """)
+
+    # Seed Default Tenant for existing employees, shifts, and camera feeds
+    cursor.execute("""
+    INSERT OR IGNORE INTO companies (id, name, slug, license_key, max_cameras, max_employees, status, contact_email, plan)
+    VALUES ('default-company', 'DigitalSofts Enterprise', 'digitalsofts', 'DS-ENTERPRISE-MASTER', 8, 500, 'active', 'admin@digitalsofts.com', 'Enterprise Pro')
+    """)
+
+
     # Employees table
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS employees (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT NOT NULL,
-        employee_id TEXT UNIQUE NOT NULL,
+        employee_id TEXT NOT NULL,
         department TEXT DEFAULT 'General',
         photo_path TEXT,
         embedding BLOB DEFAULT '',
+        is_synced INTEGER DEFAULT 0,
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
 
-    # Employee faces table for multiple face angles per employee
+    # Employee faces table for multi-angle biometric embeddings
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS employee_faces (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -63,8 +116,8 @@ def init_db():
         created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
-    
-    # Attendance logs table (Official Daily Attendance)
+
+    # Attendance logs table (Official Daily Punches Ledger)
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS attendance_logs (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,13 +129,17 @@ def init_db():
         snapshot_path TEXT,
         snapshot_image TEXT DEFAULT '',
         covering_type TEXT DEFAULT 'Normal',
+        punch_type TEXT DEFAULT 'IN',
+        shift_status TEXT DEFAULT 'On-Time',
+        work_hours REAL DEFAULT 0.0,
         date TEXT NOT NULL,
         time TEXT NOT NULL,
+        is_synced INTEGER DEFAULT 0,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
 
-    # Surveillance Events table (Re-detection / Passage when employees reappear)
+    # Surveillance Events table (Passage / Re-detection)
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS detection_events (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -98,6 +155,7 @@ def init_db():
         date TEXT NOT NULL,
         time TEXT NOT NULL,
         event_type TEXT DEFAULT 'Passage / Re-entry',
+        is_synced INTEGER DEFAULT 0,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
@@ -115,11 +173,12 @@ def init_db():
         is_alert INTEGER DEFAULT 0,
         date TEXT NOT NULL,
         time TEXT NOT NULL,
+        is_synced INTEGER DEFAULT 0,
         timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
     """)
-    
-    # Cameras configuration table
+
+    # Camera configurations table
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS camera_configs (
         id TEXT PRIMARY KEY,
@@ -131,166 +190,209 @@ def init_db():
         target_height INTEGER DEFAULT 360
     )
     """)
-    
+
+    # Shifts Master Table (Supports 1, 2, or 3 Shifts: Morning, Evening, Night, General)
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS shifts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        start_time TEXT NOT NULL,
+        end_time TEXT NOT NULL,
+        grace_minutes INTEGER DEFAULT 15,
+        short_leave_minutes INTEGER DEFAULT 30,
+        full_day_hours REAL DEFAULT 8.0,
+        half_day_hours REAL DEFAULT 4.0,
+        is_night_shift INTEGER DEFAULT 0,
+        is_enabled INTEGER DEFAULT 1,
+        color_code TEXT DEFAULT 'orange',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+    """)
+
     # Settings table
     cursor.execute("""
     CREATE TABLE IF NOT EXISTS system_settings (
-        key TEXT PRIMARY KEY,
-        value TEXT NOT NULL
+        key TEXT NOT NULL,
+        value TEXT NOT NULL,
+        company_id TEXT DEFAULT 'default-company',
+        PRIMARY KEY (key, company_id)
     )
     """)
-    
-    # Safe schema migration for existing SQLite databases (adds is_synced column if missing)
-    for table in ["employees", "employee_faces", "attendance_logs", "detection_events", "unknown_faces"]:
+
+    cursor.execute("PRAGMA table_info(system_settings)")
+    ss_cols = [r[1] for r in cursor.fetchall()]
+    if "company_id" not in ss_cols:
         try:
-            cursor.execute(f"ALTER TABLE {table} ADD COLUMN is_synced INTEGER DEFAULT 0")
+            cursor.execute("""
+            CREATE TABLE system_settings_new (
+                key TEXT NOT NULL,
+                value TEXT NOT NULL,
+                company_id TEXT DEFAULT 'default-company',
+                PRIMARY KEY (key, company_id)
+            )
+            """)
+            cursor.execute("INSERT INTO system_settings_new (key, value, company_id) SELECT key, value, 'default-company' FROM system_settings")
+            cursor.execute("DROP TABLE system_settings")
+            cursor.execute("ALTER TABLE system_settings_new RENAME TO system_settings")
         except Exception:
             pass
 
-    # Safe schema migration for snapshot_image in database tables
-    for table in ["attendance_logs", "detection_events", "unknown_faces"]:
-        try:
-            cursor.execute(f"ALTER TABLE {table} ADD COLUMN snapshot_image TEXT DEFAULT ''")
-        except Exception:
-            pass
-
-    # Safe schema migration for covering_type and is_alert (Mask / Hijab / Niqab compliance)
+    # Schema migration safeguards
     for col, tbl, col_type, default_val in [
         ("covering_type", "attendance_logs", "TEXT", "'Normal'"),
         ("covering_type", "detection_events", "TEXT", "'Normal'"),
-        ("is_alert", "detection_events", "INTEGER", "0"),
         ("covering_type", "unknown_faces", "TEXT", "'Normal'"),
+        ("snapshot_image", "attendance_logs", "TEXT", "''"),
+        ("snapshot_image", "detection_events", "TEXT", "''"),
+        ("snapshot_image", "unknown_faces", "TEXT", "''"),
+        ("is_alert", "detection_events", "INTEGER", "0"),
         ("is_alert", "unknown_faces", "INTEGER", "0"),
+        ("is_synced", "employees", "INTEGER", "0"),
+        ("is_synced", "attendance_logs", "INTEGER", "0"),
+        ("is_synced", "detection_events", "INTEGER", "0"),
+        ("is_synced", "unknown_faces", "INTEGER", "0"),
+        ("punch_type", "attendance_logs", "TEXT", "'IN'"),
+        ("shift_status", "attendance_logs", "TEXT", "'On-Time'"),
+        ("work_hours", "attendance_logs", "REAL", "0.0"),
+        ("assigned_shift_id", "employees", "TEXT", "'auto'"),
+        ("shift_id", "attendance_logs", "TEXT", "''"),
+        ("shift_name", "attendance_logs", "TEXT", "''"),
+        ("company_id", "shifts", "TEXT", "'default-company'"),
+        ("company_id", "camera_configs", "TEXT", "'default-company'"),
+        ("company_id", "unknown_faces", "TEXT", "'default-company'"),
+        ("company_id", "detection_events", "TEXT", "'default-company'"),
+        ("company_id", "attendance_logs", "TEXT", "'default-company'"),
+        ("company_id", "employee_faces", "TEXT", "'default-company'"),
+        ("company_id", "employees", "TEXT", "'default-company'"),
     ]:
         try:
             cursor.execute(f"ALTER TABLE {tbl} ADD COLUMN {col} {col_type} DEFAULT {default_val}")
         except Exception:
             pass
 
-    # Default settings calibrated for multi-camera CCTV environments + Supabase Sync
+    # Default system settings calibrated for Enterprise Shift Management & AI Surveillance
     default_settings = {
-        "cosine_threshold": "0.36",   # Calibrated SFace threshold: recognizes CCTV room & corridor faces smoothly
-        "cooldown_minutes": "30",     # Do not re-log same person within 30 mins
-        "detector_score_threshold": "0.58", # Robust surveillance detection threshold for moving corridor faces
-        "attendance_mode": "daily_once", # can be 'daily_once' or 'interval'
-        "supabase_url": "",           # Cloud project URL (e.g. https://xyz.supabase.co)
-        "supabase_key": "",           # Anon public / service key
-        "supabase_sync_enabled": "1", # 1 = Enabled, 0 = Offline only
-        "last_sync_time": ""          # Timestamp of last successful sync
+        "cosine_threshold": "0.36",
+        "cooldown_minutes": "30",
+        "detector_score_threshold": "0.58",
+        "attendance_mode": "entry_exit",
+        "shift_name": "General Morning Shift",
+        "shift_start": "09:00",
+        "shift_end": "18:00",
+        "grace_minutes": "15",
+        "short_leave_minutes": "30",
+        "full_day_hours": "8.0",
+        "half_day_hours": "4.0",
+        "entry_camera_id": "cam_1",
+        "exit_camera_id": "cam_3",
+        "punch_cooldown_minutes": "5",
+        "supabase_url": "",
+        "supabase_key": "",
+        "supabase_sync_enabled": "1",
+        "last_sync_time": ""
     }
-    
-    for k, v in default_settings.items():
-        cursor.execute("INSERT OR IGNORE INTO system_settings (key, value) VALUES (?, ?)", (k, v))
 
-    # Auto-calibrate if legacy over-strict thresholds exist in database
+    for k, v in default_settings.items():
+        cursor.execute("INSERT OR IGNORE INTO system_settings (key, value, company_id) VALUES (?, ?, 'default-company')", (k, v))
+
+    # Auto-calibrate thresholds if legacy values exist
     try:
-        cursor.execute("SELECT value FROM system_settings WHERE key = 'cosine_threshold'")
+        cursor.execute("SELECT value FROM system_settings WHERE key = 'cosine_threshold' AND company_id = 'default-company'")
         c_row = cursor.fetchone()
         if c_row and float(c_row["value"]) >= 0.375:
-            cursor.execute("UPDATE system_settings SET value = '0.36' WHERE key = 'cosine_threshold'")
+            cursor.execute("UPDATE system_settings SET value = '0.36' WHERE key = 'cosine_threshold' AND company_id = 'default-company'")
 
-        cursor.execute("SELECT value FROM system_settings WHERE key = 'detector_score_threshold'")
+        cursor.execute("SELECT value FROM system_settings WHERE key = 'detector_score_threshold' AND company_id = 'default-company'")
         d_row = cursor.fetchone()
         if d_row and float(d_row["value"]) >= 0.65:
-            cursor.execute("UPDATE system_settings SET value = '0.58' WHERE key = 'detector_score_threshold'")
+            cursor.execute("UPDATE system_settings SET value = '0.58' WHERE key = 'detector_score_threshold' AND company_id = 'default-company'")
     except Exception:
         pass
-        
-    # Default 4 cameras (RTSP templates ready for Dahua/Hikvision NVRs)
-    default_cameras = [
-        ("cam_1", "Camera 1 (Main Entrance)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=2&subtype=1", 0, 2, 640, 360),
-        ("cam_2", "Camera 2 (Lobby / Hallway)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=1&subtype=1", 0, 3, 640, 360),
-        ("cam_3", "Camera 3 (Exit Gate)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=3&subtype=1", 0, 3, 640, 360),
-        ("cam_4", "Camera 4 (Staff Area)", "rtsp://admin:12345abc@YOUR_ROUTER_IP:5554/cam/realmonitor?channel=4&subtype=1", 0, 3, 640, 360)
+
+    # Default Cameras
+    default_cams = [
+        ("cam_1", "Main Entrance Gate (In)", "0", 1, 2, 640, 360),
+        ("cam_2", "Lobby / Corridor (Passage)", "http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", 1, 3, 640, 360),
+        ("cam_3", "Exit Turnstile Gate (Out)", "http://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4", 1, 3, 640, 360),
+        ("cam_4", "Staff Cafeteria / Hall", "0", 0, 4, 640, 360)
     ]
-    
-    for cam in default_cameras:
+    for cid, cname, curl, cen, cskip, cw, ch in default_cams:
         cursor.execute("""
         INSERT OR IGNORE INTO camera_configs (id, name, rtsp_url, is_enabled, frame_skip, target_width, target_height)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-        """, cam)
-        
+        """, (cid, cname, curl, cen, cskip, cw, ch))
+
+    # Seed Default Industrial Shifts: Morning (A), Evening (B), Night (C), and General
+    default_shifts = [
+        ("shift_morning", "Morning Shift (A)", "06:00", "14:00", 15, 30, 8.0, 4.0, 0, 1, "emerald"),
+        ("shift_evening", "Evening Shift (B)", "14:00", "22:00", 15, 30, 8.0, 4.0, 0, 1, "amber"),
+        ("shift_night", "Night Shift (C)", "22:00", "06:00", 15, 30, 8.0, 4.0, 1, 1, "indigo"),
+        ("shift_general", "General Office Shift", "09:00", "18:00", 15, 30, 8.0, 4.0, 0, 0, "orange")
+    ]
+    for sid, sname, sstart, send, sgrace, ssl, sfull, shalf, snight, sen, scolor in default_shifts:
+        cursor.execute("""
+        INSERT OR IGNORE INTO shifts (id, name, start_time, end_time, grace_minutes, short_leave_minutes, full_day_hours, half_day_hours, is_night_shift, is_enabled, color_code)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (sid, sname, sstart, send, sgrace, ssl, sfull, shalf, snight, sen, scolor))
+
     conn.commit()
     conn.close()
 
-    # Backfill base64 snapshot images for any existing rows that have disk files
-    backfill_all_snapshots_to_db()
-
-def backfill_all_snapshots_to_db():
-    """Populates snapshot_image in SQLite for existing rows where snapshot_path exists on disk."""
-    try:
-        conn = get_connection()
-        cursor = conn.cursor()
-        
-        # 1. attendance_logs
-        cursor.execute("SELECT id, snapshot_path FROM attendance_logs WHERE (snapshot_image IS NULL OR snapshot_image = '') AND snapshot_path IS NOT NULL AND snapshot_path != ''")
-        for r in cursor.fetchall():
-            p = os.path.join(SNAPSHOTS_DIR, r["snapshot_path"])
-            b64 = image_file_to_base64(p)
-            if b64:
-                cursor.execute("UPDATE attendance_logs SET snapshot_image = ?, is_synced = 0 WHERE id = ?", (b64, r["id"]))
-                
-        # 2. detection_events
-        cursor.execute("SELECT id, snapshot_path FROM detection_events WHERE (snapshot_image IS NULL OR snapshot_image = '') AND snapshot_path IS NOT NULL AND snapshot_path != ''")
-        for r in cursor.fetchall():
-            p = os.path.join(SNAPSHOTS_DIR, r["snapshot_path"])
-            b64 = image_file_to_base64(p)
-            if b64:
-                cursor.execute("UPDATE detection_events SET snapshot_image = ?, is_synced = 0 WHERE id = ?", (b64, r["id"]))
-                
-        # 3. unknown_faces
-        cursor.execute("SELECT id, snapshot_path FROM unknown_faces WHERE (snapshot_image IS NULL OR snapshot_image = '') AND snapshot_path IS NOT NULL AND snapshot_path != ''")
-        for r in cursor.fetchall():
-            p = os.path.join(UNKNOWN_DIR, r["snapshot_path"])
-            b64 = image_file_to_base64(p)
-            if b64:
-                cursor.execute("UPDATE unknown_faces SET snapshot_image = ?, is_synced = 0 WHERE id = ?", (b64, r["id"]))
-                
-        conn.commit()
-        conn.close()
-    except Exception as e:
-        print(f"Snapshot backfill warning: {e}")
-
-# Employee operations
-def add_employee(name: str, employee_id: str, department: str, photo_path: str = ""):
+# Employee CRUD & Face Angles
+def add_employee(name: str, employee_id: str, department: str = "General", photo_path: str = "", embedding: np.ndarray = None, company_id: str = "default-company", assigned_shift_id: str = "auto"):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO employees (name, employee_id, department, photo_path, embedding)
-    VALUES (?, ?, ?, ?, ?)
-    """, (name, employee_id, department, photo_path, b""))
-    conn.commit()
-    inserted_id = cursor.lastrowid
-    conn.close()
-    return inserted_id
-
-def add_employee_face(employee_id: str, photo_path: str, embedding: np.ndarray):
-    conn = get_connection()
-    cursor = conn.cursor()
-    cursor.execute("""
-    INSERT INTO employee_faces (employee_id, photo_path, embedding)
-    VALUES (?, ?, ?)
-    """, (employee_id, photo_path, embedding.astype(np.float32).tobytes()))
-    conn.commit()
-    face_id = cursor.lastrowid
+    emb_blob = embedding.tobytes() if embedding is not None else b""
+    shift_val = assigned_shift_id or "auto"
     
-    # Also update primary photo_path in employees table if empty
-    cursor.execute("""
-    UPDATE employees SET photo_path = ? WHERE employee_id = ? AND (photo_path IS NULL OR photo_path = '')
-    """, (photo_path, employee_id))
+    cursor.execute("SELECT id FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    existing = cursor.fetchone()
+    if existing:
+        cursor.execute("""
+        UPDATE employees 
+        SET name = ?, department = ?, photo_path = COALESCE(NULLIF(?, ''), photo_path), embedding = COALESCE(NULLIF(?, ''), embedding), assigned_shift_id = ?, is_synced = 0
+        WHERE id = ?
+        """, (name, department, photo_path, emb_blob, shift_val, existing["id"]))
+        emp_db_id = existing["id"]
+    else:
+        cursor.execute("""
+        INSERT INTO employees (name, employee_id, department, photo_path, embedding, company_id, assigned_shift_id, is_synced)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+        """, (name, employee_id, department, photo_path, emb_blob, company_id, shift_val))
+        emp_db_id = cursor.lastrowid
+
+    if photo_path and embedding is not None:
+        cursor.execute("""
+        INSERT INTO employee_faces (employee_id, photo_path, embedding, company_id)
+        VALUES (?, ?, ?, ?)
+        """, (employee_id, photo_path, emb_blob, company_id))
     conn.commit()
     conn.close()
-    return face_id
+    return emp_db_id
 
-def get_employee_faces(employee_id: str) -> List[Dict[str, Any]]:
+def add_employee_face(employee_id: str, photo_path: str, embedding: np.ndarray, company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
+    if not company_id:
+        cursor.execute("SELECT company_id FROM employees WHERE employee_id = ?", (employee_id,))
+        row = cursor.fetchone()
+        company_id = row["company_id"] if row and row["company_id"] else "default-company"
+    emb_blob = embedding.tobytes() if embedding is not None else b""
     cursor.execute("""
-    SELECT id, employee_id, photo_path, created_at 
-    FROM employee_faces 
-    WHERE employee_id = ? 
-    ORDER BY id ASC
-    """, (employee_id,))
+    INSERT INTO employee_faces (employee_id, photo_path, embedding, company_id)
+    VALUES (?, ?, ?, ?)
+    """, (employee_id, photo_path, emb_blob, company_id))
+    cursor.execute("UPDATE employees SET is_synced = 0 WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    conn.commit()
+    conn.close()
+
+def get_employee_faces(employee_id: str, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("SELECT id, employee_id, photo_path, created_at, company_id FROM employee_faces WHERE employee_id = ? AND company_id = ? ORDER BY id ASC", (employee_id, company_id))
+    else:
+        cursor.execute("SELECT id, employee_id, photo_path, created_at, company_id FROM employee_faces WHERE employee_id = ? ORDER BY id ASC", (employee_id,))
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -298,222 +400,1070 @@ def get_employee_faces(employee_id: str) -> List[Dict[str, Any]]:
 def delete_employee_face(face_id: int):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT photo_path, employee_id FROM employee_faces WHERE id = ?", (face_id,))
+    cursor.execute("SELECT employee_id, photo_path, company_id FROM employee_faces WHERE id = ?", (face_id,))
     row = cursor.fetchone()
     if row:
-        photo_path = row["photo_path"]
         emp_id = row["employee_id"]
-        full_path = os.path.join(FACES_DIR, photo_path)
-        if os.path.exists(full_path):
+        cid = row["company_id"] if "company_id" in row.keys() else "default-company"
+        p_path = row["photo_path"]
+        if p_path and os.path.exists(p_path):
             try:
-                os.remove(full_path)
+                os.remove(p_path)
             except Exception:
                 pass
         cursor.execute("DELETE FROM employee_faces WHERE id = ?", (face_id,))
-        # Update primary photo if needed
-        cursor.execute("SELECT photo_path FROM employee_faces WHERE employee_id = ? LIMIT 1", (emp_id,))
-        next_face = cursor.fetchone()
-        new_primary = next_face["photo_path"] if next_face else ""
-        cursor.execute("UPDATE employees SET photo_path = ? WHERE employee_id = ?", (new_primary, emp_id))
+        cursor.execute("UPDATE employees SET is_synced = 0 WHERE employee_id = ? AND company_id = ?", (emp_id, cid))
         conn.commit()
     conn.close()
 
-def get_all_employees():
+def get_all_employees(company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    SELECT e.id, e.name, e.employee_id, e.department, e.photo_path, e.created_at,
-           COUNT(f.id) as face_count,
-           u.username as login_username,
-           u.id as user_account_id
-    FROM employees e
-    LEFT JOIN employee_faces f ON e.employee_id = f.employee_id
-    LEFT JOIN users u ON e.employee_id = u.employee_id
-    GROUP BY e.id
-    ORDER BY e.id DESC
-    """)
+    if company_id:
+        cursor.execute("SELECT * FROM employees WHERE company_id = ? ORDER BY id DESC", (company_id,))
+    else:
+        cursor.execute("SELECT * FROM employees ORDER BY id DESC")
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
-def get_employee_embeddings():
+def get_employee_by_id(employee_id: str, company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    SELECT f.id as face_id, e.id as emp_id, e.name, e.employee_id, f.embedding
-    FROM employee_faces f
-    JOIN employees e ON f.employee_id = e.employee_id
-    """)
+    if company_id:
+        cursor.execute("SELECT * FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    else:
+        cursor.execute("SELECT * FROM employees WHERE employee_id = ?", (employee_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def get_all_employee_embeddings(company_id: Optional[str] = None) -> Tuple[List[str], List[str], List[np.ndarray]]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("""
+        SELECT ef.employee_id, e.name, ef.embedding
+        FROM employee_faces ef
+        JOIN employees e ON ef.employee_id = e.employee_id AND ef.company_id = e.company_id
+        WHERE ef.embedding IS NOT NULL AND length(ef.embedding) > 0 AND ef.company_id = ?
+        """, (company_id,))
+    else:
+        cursor.execute("""
+        SELECT ef.employee_id, e.name, ef.embedding
+        FROM employee_faces ef
+        JOIN employees e ON ef.employee_id = e.employee_id AND ef.company_id = e.company_id
+        WHERE ef.embedding IS NOT NULL AND length(ef.embedding) > 0
+        """)
     rows = cursor.fetchall()
     conn.close()
-    
-    records = []
+    ids, names, embeddings = [], [], []
     for r in rows:
-        emb = np.frombuffer(r["embedding"], dtype=np.float32)
-        records.append({
-            "face_id": r["face_id"],
-            "id": r["emp_id"],
-            "name": r["name"],
-            "employee_id": r["employee_id"],
+        ids.append(r["employee_id"])
+        names.append(r["name"])
+        embeddings.append(np.frombuffer(r["embedding"], dtype=np.float32))
+    return ids, names, embeddings
+
+def get_employee_embeddings(company_id: Optional[str] = None):
+    ids, names, embeddings = get_all_employee_embeddings(company_id=company_id)
+    result = []
+    for emp_id, name, emb in zip(ids, names, embeddings):
+        result.append({
+            "employee_id": emp_id,
+            "name": name,
             "embedding": emb
         })
-    return records
+    return result
 
-def get_employee_attendance_portal(employee_id: str, date_filter: Optional[str] = None) -> Dict[str, Any]:
-    employee_id = employee_id.strip().upper()
+# Multi-Session Daily Working Hours & Timesheet Engine
+def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: Optional[str] = None) -> Dict[str, Any]:
+    """Computes accurate multi-session working hours, breaks, and shift status for an employee on a date."""
     conn = get_connection()
     cursor = conn.cursor()
+    if company_id:
+        cursor.execute("""
+        SELECT id, punch_type, time, timestamp, shift_status, camera_name, shift_id, shift_name
+        FROM attendance_logs
+        WHERE employee_id = ? AND date = ? AND company_id = ?
+        ORDER BY timestamp ASC, id ASC
+        """, (employee_id, date_str, company_id))
+    else:
+        cursor.execute("""
+        SELECT id, punch_type, time, timestamp, shift_status, camera_name, shift_id, shift_name
+        FROM attendance_logs
+        WHERE employee_id = ? AND date = ?
+        ORDER BY timestamp ASC, id ASC
+        """, (employee_id, date_str))
+    punches = cursor.fetchall()
+    conn.close()
 
-    # Employee Profile
-    cursor.execute("""
-    SELECT e.id, e.name, e.employee_id, e.department, e.photo_path, e.created_at,
-           u.username as login_username
-    FROM employees e
-    LEFT JOIN users u ON e.employee_id = u.employee_id
-    WHERE e.employee_id = ?
-    """, (employee_id,))
+    # Determine matched shift from punches or employee profile
+    shift_id = ""
+    shift_name = "General Shift"
+    full_day_hours = 8.0
+    half_day_hours = 4.0
+    shift_end = "18:00"
+
+    if punches and punches[0]["shift_id"]:
+        s_obj = get_shift_by_id(punches[0]["shift_id"])
+        if s_obj:
+            shift_id = s_obj["id"]
+            shift_name = s_obj["name"]
+            full_day_hours = float(s_obj.get("full_day_hours", 8.0))
+            half_day_hours = float(s_obj.get("half_day_hours", 4.0))
+            shift_end = s_obj.get("end_time", "18:00")
+    else:
+        # Fallback to system settings
+        shift_end = get_setting("shift_end", "18:00", company_id=company_id).strip()
+        full_day_hours = float(get_setting("full_day_hours", "8.0", company_id=company_id))
+        half_day_hours = float(get_setting("half_day_hours", "4.0", company_id=company_id))
+        shift_name = get_setting("shift_name", "General Morning Shift", company_id=company_id)
+
+    if not punches:
+        return {
+            "first_in": None,
+            "last_out": None,
+            "completed_hours": 0.0,
+            "in_progress_hours": 0.0,
+            "total_hours": 0.0,
+            "total_hours_formatted": "0h 0m",
+            "break_minutes": 0,
+            "completed_sessions": 0,
+            "is_currently_in": False,
+            "current_status": "Absent",
+            "work_day_status": "Absent",
+            "overtime_hours": 0.0,
+            "required_hours": full_day_hours,
+            "half_day_hours": half_day_hours,
+            "sessions": []
+        }
+
+    now = get_pkt_now()
+    today_str = now.strftime("%Y-%m-%d")
+    now_dt = now.replace(tzinfo=None)
+
+    sessions = []
+    current_in = None
+    all_ins = []
+    all_outs = []
+
+    def parse_dt(ts_val, fallback_time):
+        try:
+            if ts_val and "T" in ts_val:
+                return datetime.fromisoformat(ts_val)
+            elif ts_val:
+                return datetime.strptime(ts_val, "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            pass
+        try:
+            return datetime.strptime(f"{date_str} {fallback_time}", "%Y-%m-%d %H:%M:%S")
+        except Exception:
+            return now_dt
+
+    for p in punches:
+        ptype = (p["punch_type"] or "IN").upper()
+        if ptype == "IN":
+            all_ins.append(p)
+            if current_in is None:
+                current_in = p
+        elif ptype == "OUT":
+            all_outs.append(p)
+            if current_in is not None:
+                dt_in = parse_dt(current_in["timestamp"], current_in["time"])
+                dt_out = parse_dt(p["timestamp"], p["time"])
+                dur_seconds = max(0.0, (dt_out - dt_in).total_seconds())
+                dur_hours = round(dur_seconds / 3600.0, 2)
+                sessions.append({
+                    "in_time": current_in["time"],
+                    "out_time": p["time"],
+                    "duration_hours": dur_hours,
+                    "duration_minutes": int(dur_seconds / 60.0)
+                })
+                current_in = None
+
+    is_currently_in = False
+    in_prog_hours = 0.0
+    if current_in is not None:
+        is_currently_in = True
+        dt_in = parse_dt(current_in["timestamp"], current_in["time"])
+        comp_dt = now_dt if date_str == today_str else parse_dt(f"{date_str} {shift_end}:00", f"{shift_end}:00")
+        if comp_dt > dt_in:
+            in_prog_seconds = max(0.0, (comp_dt - dt_in).total_seconds())
+            in_prog_hours = round(in_prog_seconds / 3600.0, 2)
+
+    completed_hours = round(sum(s["duration_hours"] for s in sessions), 2)
+    total_hours = round(completed_hours + in_prog_hours, 2)
+
+    break_minutes = 0
+    for i in range(len(sessions) - 1):
+        try:
+            prev_out_dt = datetime.strptime(f"{date_str} {sessions[i]['out_time']}", "%Y-%m-%d %H:%M:%S")
+            next_in_dt = datetime.strptime(f"{date_str} {sessions[i+1]['in_time']}", "%Y-%m-%d %H:%M:%S")
+            diff_mins = max(0.0, (next_in_dt - prev_out_dt).total_seconds() / 60.0)
+            break_minutes += int(diff_mins)
+        except Exception:
+            pass
+
+    if sessions and current_in is not None:
+        try:
+            last_out_dt = datetime.strptime(f"{date_str} {sessions[-1]['out_time']}", "%Y-%m-%d %H:%M:%S")
+            curr_in_dt = parse_dt(current_in["timestamp"], current_in["time"])
+            diff_mins = max(0.0, (curr_in_dt - last_out_dt).total_seconds() / 60.0)
+            break_minutes += int(diff_mins)
+        except Exception:
+            pass
+
+    tot_mins = int(total_hours * 60)
+    h = tot_mins // 60
+    m = tot_mins % 60
+    total_hours_formatted = f"{h}h {m}m"
+
+    first_in = all_ins[0]["time"] if all_ins else None
+    last_out = all_outs[-1]["time"] if all_outs else None
+
+    last_punch = punches[-1]
+    last_ptype = (last_punch["punch_type"] or "IN").upper()
+    last_sstatus = last_punch["shift_status"] or ""
+
+    if last_ptype == "IN":
+        current_status = "Active On-Site"
+    else:
+        if "Short Leave" in last_sstatus:
+            current_status = last_sstatus
+        else:
+            current_status = "Checked-Out"
+
+    work_day_status = "Absent"
+    if total_hours >= full_day_hours:
+        work_day_status = "Full Day"
+    elif total_hours >= half_day_hours:
+        work_day_status = "Half Day"
+    elif total_hours > 0:
+        work_day_status = "Short Attendance"
+
+    overtime_hours = round(max(0.0, total_hours - full_day_hours), 2)
+
+    return {
+        "first_in": first_in,
+        "last_out": last_out,
+        "completed_hours": completed_hours,
+        "in_progress_hours": in_prog_hours,
+        "total_hours": total_hours,
+        "total_hours_formatted": total_hours_formatted,
+        "break_minutes": break_minutes,
+        "completed_sessions": len(sessions),
+        "is_currently_in": is_currently_in,
+        "current_status": current_status,
+        "work_day_status": work_day_status,
+        "overtime_hours": overtime_hours,
+        "required_hours": full_day_hours,
+        "half_day_hours": half_day_hours,
+        "sessions": sessions
+    }
+
+def get_daily_attendance_summary(date_str: Optional[str] = None, shift_filter: Optional[str] = None, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Generates day-end consolidated timesheet summary for all enrolled employees on a date."""
+    check_and_update_short_leaves()
+    if not date_str:
+        date_str = get_pkt_now().strftime("%Y-%m-%d")
+
+    employees = get_all_employees(company_id=company_id)
+    summary_list = []
+    for emp in employees:
+        emp_id = emp["employee_id"]
+        emp_cid = emp.get("company_id") or company_id
+        daily_data = calculate_employee_daily_hours(emp_id, date_str, company_id=emp_cid)
+        if daily_data["first_in"] is not None:
+            if shift_filter and daily_data.get("shift_id") != shift_filter:
+                continue
+            summary_list.append({
+                "employee_id": emp_id,
+                "name": emp["name"],
+                "department": emp.get("department", "General"),
+                "date": date_str,
+                "first_in": daily_data["first_in"],
+                "last_out": daily_data["last_out"] or "--",
+                "completed_sessions": daily_data["completed_sessions"],
+                "break_minutes": daily_data["break_minutes"],
+                "total_hours": daily_data["total_hours"],
+                "total_hours_formatted": daily_data["total_hours_formatted"],
+                "is_currently_in": daily_data["is_currently_in"],
+                "status": daily_data["current_status"],
+                "work_day_status": daily_data.get("work_day_status", "Full Day"),
+                "overtime_hours": daily_data.get("overtime_hours", 0.0),
+                "required_hours": daily_data.get("required_hours", 8.0),
+                "shift_id": daily_data.get("shift_id", ""),
+                "shift_name": daily_data.get("shift_name", "General Shift"),
+                "sessions": daily_data["sessions"],
+                "company_id": emp_cid
+            })
+    return summary_list
+
+def get_absent_employees_summary(date_str: Optional[str] = None, search: Optional[str] = None, shift_filter: Optional[str] = None, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Generates a list of all enrolled employees who have NOT punched in on a given date for a specific company tenant."""
+    if not date_str:
+        date_str = get_pkt_now().strftime("%Y-%m-%d")
+
+    employees = get_all_employees(company_id=company_id)
+    if not employees:
+        return []
+
+    # Get all employee IDs who have punched on date_str for this company tenant
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("SELECT DISTINCT employee_id FROM attendance_logs WHERE date = ? AND company_id = ?", (date_str, company_id))
+    else:
+        cursor.execute("SELECT DISTINCT employee_id FROM attendance_logs WHERE date = ?", (date_str,))
+    punched_ids = set(str(r["employee_id"]) for r in cursor.fetchall())
+    conn.close()
+
+    absent_list = []
+    for emp in employees:
+        emp_id = str(emp.get("employee_id", ""))
+        if emp_id not in punched_ids:
+            # Shift filter
+            emp_shift = emp.get("assigned_shift_id") or "auto"
+            if shift_filter and emp_shift != "auto" and emp_shift != shift_filter:
+                continue
+
+            # Search filter (name, employee_id, department)
+            if search:
+                s = search.lower().strip()
+                name = (emp.get("name") or "").lower()
+                dept = (emp.get("department") or "").lower()
+                if s not in name and s not in emp_id.lower() and s not in dept:
+                    continue
+
+            absent_list.append({
+                "id": emp.get("id"),
+                "employee_id": emp_id,
+                "name": emp.get("name"),
+                "department": emp.get("department") or "General",
+                "photo_path": emp.get("photo_path") or "",
+                "assigned_shift_id": emp_shift,
+                "company_id": emp.get("company_id") or company_id or "default-company",
+                "date": date_str,
+                "status": "Absent"
+            })
+
+    return absent_list
+
+def get_employee_attendance_portal(employee_id: str, date_filter: Optional[str] = None, company_id: Optional[str] = None) -> Dict[str, Any]:
+    """Retrieves authenticated employee profile, today check-in & check-out stats, and punch history."""
+    check_and_update_short_leaves()
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("SELECT id, name, employee_id, department, photo_path, created_at, company_id FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    else:
+        cursor.execute("SELECT id, name, employee_id, department, photo_path, created_at, company_id FROM employees WHERE employee_id = ?", (employee_id,))
     emp_row = cursor.fetchone()
     if not emp_row:
         conn.close()
-        return {"error": f"Employee profile not found for {employee_id}"}
+        return {}
 
-    today = datetime.now().strftime("%Y-%m-%d")
-    current_month_prefix = datetime.now().strftime("%Y-%m")
+    emp_profile = dict(emp_row)
+    cid = emp_profile.get("company_id") or company_id or "default-company"
+    now = get_pkt_now()
+    today_str = now.strftime("%Y-%m-%d")
 
-    # Today's check-in
+    # Accurate multi-session work hours
+    daily_summary = calculate_employee_daily_hours(employee_id, today_str, company_id=cid)
+
     cursor.execute("""
-    SELECT id, camera_id, camera_name, confidence, snapshot_path, snapshot_image, date, time, timestamp
+    SELECT count(DISTINCT date) as total_days
     FROM attendance_logs
-    WHERE employee_id = ? AND date = ?
-    ORDER BY id ASC LIMIT 1
-    """, (employee_id, today))
-    today_row = cursor.fetchone()
+    WHERE employee_id = ? AND company_id = ?
+    """, (employee_id, cid))
+    total_days_row = cursor.fetchone()
+    total_days = total_days_row["total_days"] if total_days_row else 0
 
-    # Monthly attendance count (distinct days present in this month)
-    cursor.execute("""
-    SELECT COUNT(DISTINCT date) as days_present
-    FROM attendance_logs
-    WHERE employee_id = ? AND date LIKE ?
-    """, (employee_id, f"{current_month_prefix}%"))
-    month_stats = cursor.fetchone()
-    days_present = month_stats["days_present"] if month_stats else 0
-
-    # Total lifetime attendance days
-    cursor.execute("""
-    SELECT COUNT(DISTINCT date) as total_days
-    FROM attendance_logs
-    WHERE employee_id = ?
-    """, (employee_id,))
-    total_stats = cursor.fetchone()
-    total_days = total_stats["total_days"] if total_stats else 0
-
-    # History logs query
-    history_query = """
-    SELECT id, camera_id, camera_name, confidence, snapshot_path, snapshot_image, date, time, timestamp
-    FROM attendance_logs
-    WHERE employee_id = ?
-    """
-    params = [employee_id]
     if date_filter:
-        history_query += " AND date = ?"
-        params.append(date_filter)
-
-    history_query += " ORDER BY id DESC LIMIT 100"
-    cursor.execute(history_query, params)
-    history_rows = cursor.fetchall()
-
+        cursor.execute("""
+        SELECT id, camera_id, camera_name, confidence, snapshot_path, snapshot_image, date, time, timestamp, punch_type, shift_status, work_hours, company_id
+        FROM attendance_logs
+        WHERE employee_id = ? AND date = ? AND company_id = ?
+        ORDER BY timestamp DESC, id DESC
+        """, (employee_id, date_filter, cid))
+    else:
+        cursor.execute("""
+        SELECT id, camera_id, camera_name, confidence, snapshot_path, snapshot_image, date, time, timestamp, punch_type, shift_status, work_hours, company_id
+        FROM attendance_logs
+        WHERE employee_id = ? AND company_id = ?
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 100
+        """, (employee_id, cid))
+    logs = cursor.fetchall()
     conn.close()
 
     return {
-        "profile": dict(emp_row),
-        "today_record": dict(today_row) if today_row else None,
-        "stats": {
-            "days_present_this_month": days_present,
-            "total_days_present": total_days,
-            "today_date": today
+        "employee": emp_profile,
+        "today_stats": {
+            "date": today_str,
+            "check_in": daily_summary["first_in"],
+            "check_out": daily_summary["last_out"],
+            "total_days": total_days,
+            "status": "Checked-In" if daily_summary["is_currently_in"] else ("Checked-Out" if daily_summary["last_out"] else "Absent"),
+            "work_hours": daily_summary["total_hours_formatted"]
         },
-        "history": [dict(r) for r in history_rows]
+        "daily_summary": daily_summary,
+        "logs": [dict(l) for l in logs]
     }
 
-def delete_employee(employee_id: str):
+def delete_employee(employee_id: str, company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
-    # Delete all photos from employee_faces
-    cursor.execute("SELECT photo_path FROM employee_faces WHERE employee_id = ?", (employee_id,))
+    if company_id:
+        cursor.execute("SELECT photo_path FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    else:
+        cursor.execute("SELECT photo_path FROM employees WHERE employee_id = ?", (employee_id,))
+    row = cursor.fetchone()
+    if row and row["photo_path"] and os.path.exists(row["photo_path"]):
+        try:
+            os.remove(row["photo_path"])
+        except Exception:
+            pass
+    if company_id:
+        cursor.execute("SELECT photo_path FROM employee_faces WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    else:
+        cursor.execute("SELECT photo_path FROM employee_faces WHERE employee_id = ?", (employee_id,))
     faces = cursor.fetchall()
     for f in faces:
-        p = os.path.join(FACES_DIR, f["photo_path"])
-        if os.path.exists(p):
+        if f["photo_path"] and os.path.exists(f["photo_path"]):
             try:
-                os.remove(p)
+                os.remove(f["photo_path"])
             except Exception:
                 pass
-    cursor.execute("DELETE FROM employee_faces WHERE employee_id = ?", (employee_id,))
-    cursor.execute("DELETE FROM employees WHERE employee_id = ?", (employee_id,))
-    # Delete user login account if linked
-    cursor.execute("DELETE FROM users WHERE employee_id = ?", (employee_id,))
+    if company_id:
+        cursor.execute("DELETE FROM employee_faces WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+        cursor.execute("DELETE FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+        cursor.execute("DELETE FROM users WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    else:
+        cursor.execute("DELETE FROM employee_faces WHERE employee_id = ?", (employee_id,))
+        cursor.execute("DELETE FROM employees WHERE employee_id = ?", (employee_id,))
+        cursor.execute("DELETE FROM users WHERE employee_id = ?", (employee_id,))
     conn.commit()
     conn.close()
 
 
+# --- Multi-Shift Enterprise Management (CRUD & Assignment) ---
 
-# Attendance operations
-def is_in_cooldown(employee_id: str, cooldown_minutes: int = 30) -> bool:
+def get_shifts(enabled_only: bool = False, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Retrieves all configured shifts or only enabled ones, optionally filtered by company."""
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    SELECT timestamp FROM attendance_logs 
-    WHERE employee_id = ? 
-    ORDER BY id DESC LIMIT 1
-    """, (employee_id,))
+    query = "SELECT * FROM shifts"
+    conditions = []
+    params = []
+    if enabled_only:
+        conditions.append("is_enabled = 1")
+    if company_id:
+        conditions.append("company_id = ?")
+        params.append(company_id)
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY is_enabled DESC, start_time ASC"
+    cursor.execute(query, params)
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def get_shift_by_id(shift_id: str) -> Optional[Dict[str, Any]]:
+    """Retrieves a single shift definition by its ID."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM shifts WHERE id = ?", (shift_id,))
     row = cursor.fetchone()
     conn.close()
-    
-    if not row:
-        return False
-        
-    last_time = datetime.fromisoformat(row["timestamp"])
-    diff = (datetime.now() - last_time).total_seconds() / 60.0
-    return diff < cooldown_minutes
+    return dict(row) if row else None
 
-def log_attendance(employee_id: str, employee_name: str, camera_id: str, camera_name: str, confidence: float, snapshot_path: str = "", snapshot_image: str = "", covering_type: str = "Normal"):
-    now = datetime.now()
-    date_str = now.strftime("%Y-%m-%d")
-    time_str = now.strftime("%H:%M:%S")
-    
-    # If snapshot_image is not provided but snapshot_path exists, generate base64
-    if not snapshot_image and snapshot_path:
-        p = os.path.join(SNAPSHOTS_DIR, snapshot_path)
-        snapshot_image = image_file_to_base64(p)
+def add_or_update_shift(data: Dict[str, Any]) -> str:
+    """Creates a new shift or updates an existing shift."""
+    sid = data.get("id") or f"shift_{datetime.now().strftime('%M%S%f')[:8]}"
+    name = data.get("name", "Custom Shift").strip()
+    start_time = data.get("start_time", "09:00").strip()
+    end_time = data.get("end_time", "18:00").strip()
+    grace_minutes = int(data.get("grace_minutes", 15))
+    short_leave_minutes = int(data.get("short_leave_minutes", 30))
+    full_day_hours = float(data.get("full_day_hours", 8.0))
+    half_day_hours = float(data.get("half_day_hours", 4.0))
+    is_night_shift = int(data.get("is_night_shift", 0))
+    is_enabled = int(data.get("is_enabled", 1))
+    color_code = data.get("color_code", "orange")
+
+    # Auto-detect if start_time > end_time -> cross-midnight night shift
+    try:
+        s_h, s_m = map(int, start_time.split(':')[:2])
+        e_h, e_m = map(int, end_time.split(':')[:2])
+        if (s_h * 60 + s_m) > (e_h * 60 + e_m):
+            is_night_shift = 1
+    except Exception:
+        pass
 
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    INSERT INTO attendance_logs (employee_id, employee_name, camera_id, camera_name, confidence, snapshot_path, snapshot_image, covering_type, date, time, timestamp)
+    INSERT INTO shifts (id, name, start_time, end_time, grace_minutes, short_leave_minutes, full_day_hours, half_day_hours, is_night_shift, is_enabled, color_code)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (employee_id, employee_name, camera_id, camera_name, confidence, snapshot_path, snapshot_image, covering_type, date_str, time_str, now.isoformat()))
+    ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        start_time = excluded.start_time,
+        end_time = excluded.end_time,
+        grace_minutes = excluded.grace_minutes,
+        short_leave_minutes = excluded.short_leave_minutes,
+        full_day_hours = excluded.full_day_hours,
+        half_day_hours = excluded.half_day_hours,
+        is_night_shift = excluded.is_night_shift,
+        is_enabled = excluded.is_enabled,
+        color_code = excluded.color_code
+    """, (sid, name, start_time, end_time, grace_minutes, short_leave_minutes, full_day_hours, half_day_hours, is_night_shift, is_enabled, color_code))
     conn.commit()
+    conn.close()
+    return sid
+
+def toggle_shift_enabled(shift_id: str, is_enabled: int):
+    """Enables or disables a shift (e.g. for switching between 2-shift and 3-shift operations)."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE shifts SET is_enabled = ? WHERE id = ?", (is_enabled, shift_id))
+    conn.commit()
+    conn.close()
+
+def delete_shift(shift_id: str):
+    """Deletes a shift configuration."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM shifts WHERE id = ?", (shift_id,))
+    conn.commit()
+    conn.close()
+
+def assign_employee_shift(employee_id: str, shift_id: str, company_id: Optional[str] = None):
+    """Assigns an employee to a specific shift, or 'auto' for dynamic arrival-based matching."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("UPDATE employees SET assigned_shift_id = ?, is_synced = 0 WHERE employee_id = ? AND company_id = ?", (shift_id, employee_id, company_id))
+    else:
+        cursor.execute("UPDATE employees SET assigned_shift_id = ?, is_synced = 0 WHERE employee_id = ?", (shift_id, employee_id))
+    conn.commit()
+    conn.close()
+
+def match_shift_for_punch(time_str: str, employee_id: Optional[str] = None, company_id: Optional[str] = None) -> Tuple[Dict[str, Any], int]:
+    """
+    Intelligently matches a punch time to the correct shift using circular 24h clock math.
+    Returns (matched_shift_dict, diff_minutes_from_start).
+    diff > 0 means arrived after shift start (late if > grace).
+    diff < 0 means arrived early.
+    """
+    # 1. Check if employee has a fixed assigned shift
+    if employee_id:
+        conn = get_connection()
+        cursor = conn.cursor()
+        if company_id:
+            cursor.execute("SELECT assigned_shift_id FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+        else:
+            cursor.execute("SELECT assigned_shift_id FROM employees WHERE employee_id = ?", (employee_id,))
+        emp_row = cursor.fetchone()
+        conn.close()
+        if emp_row and emp_row["assigned_shift_id"] and emp_row["assigned_shift_id"] != "auto":
+            assigned_shift = get_shift_by_id(emp_row["assigned_shift_id"])
+            if assigned_shift and assigned_shift.get("is_enabled", 1):
+                try:
+                    p_h, p_m = map(int, time_str.split(':')[:2])
+                    s_h, s_m = map(int, assigned_shift["start_time"].split(':')[:2])
+                    diff = (p_h * 60 + p_m - (s_h * 60 + s_m)) % 1440
+                    if diff > 720:
+                        diff -= 1440
+                    return assigned_shift, diff
+                except Exception:
+                    pass
+
+    # 2. Auto-Detect: Find closest enabled shift
+    enabled_shifts = get_shifts(enabled_only=True, company_id=company_id)
+    if not enabled_shifts:
+        # Fallback to system settings default shift
+        return {
+            "id": "shift_default",
+            "name": get_setting("shift_name", "General Shift", company_id=company_id),
+            "start_time": get_setting("shift_start", "09:00", company_id=company_id),
+            "end_time": get_setting("shift_end", "18:00", company_id=company_id),
+            "grace_minutes": int(get_setting("grace_minutes", "15", company_id=company_id)),
+            "short_leave_minutes": int(get_setting("short_leave_minutes", "30", company_id=company_id)),
+            "full_day_hours": float(get_setting("full_day_hours", "8.0", company_id=company_id)),
+            "half_day_hours": float(get_setting("half_day_hours", "4.0", company_id=company_id)),
+            "is_night_shift": 0,
+            "color_code": "orange"
+        }, 0
+
+    try:
+        p_h, p_m = map(int, time_str.split(':')[:2])
+        p_mins = p_h * 60 + p_m
+        best_shift = None
+        min_dist = 999999
+        best_diff = 0
+
+        for s in enabled_shifts:
+            s_h, s_m = map(int, s["start_time"].split(':')[:2])
+            s_mins = s_h * 60 + s_m
+            diff = (p_mins - s_mins) % 1440
+            if diff > 720:
+                diff -= 1440
+            abs_diff = abs(diff)
+            if abs_diff < min_dist:
+                min_dist = abs_diff
+                best_diff = diff
+                best_shift = s
+
+        return best_shift or enabled_shifts[0], best_diff
+    except Exception:
+        return enabled_shifts[0], 0
+
+# Dynamic Multi-Shift Status Engine
+def calculate_shift_status(punch_time_str: str, punch_type: str = "IN", employee_id: Optional[str] = None, date_str: Optional[str] = None, company_id: Optional[str] = None) -> Tuple[str, str, str]:
+    """
+    Calculates On-Time, Late, Early Exit, or Re-entry based on matched shift.
+    Returns Tuple: (shift_status, shift_id, shift_name).
+    """
+    try:
+        matched_shift, diff_mins = match_shift_for_punch(punch_time_str, employee_id, company_id=company_id)
+        shift_id = matched_shift.get("id", "")
+        shift_name = matched_shift.get("name", "General Shift")
+        grace_mins = int(matched_shift.get("grace_minutes", 15))
+        half_day_hours = float(matched_shift.get("half_day_hours", 4.0))
+        half_day_mins = int(half_day_hours * 60)
+
+        if punch_type == "IN":
+            if employee_id and date_str:
+                conn_chk = get_connection()
+                c_chk = conn_chk.cursor()
+                if company_id:
+                    c_chk.execute("""
+                    SELECT id FROM attendance_logs
+                    WHERE employee_id = ? AND date = ? AND (punch_type = 'IN' OR punch_type IS NULL) AND company_id = ?
+                    LIMIT 1
+                    """, (employee_id, date_str, company_id))
+                else:
+                    c_chk.execute("""
+                    SELECT id FROM attendance_logs
+                    WHERE employee_id = ? AND date = ? AND (punch_type = 'IN' OR punch_type IS NULL)
+                    LIMIT 1
+                    """, (employee_id, date_str))
+                first_in = c_chk.fetchone()
+                if company_id:
+                    c_chk.execute("""
+                    SELECT id, shift_status FROM attendance_logs
+                    WHERE employee_id = ? AND date = ? AND punch_type = 'OUT' AND company_id = ?
+                    ORDER BY id DESC LIMIT 1
+                    """, (employee_id, date_str, company_id))
+                else:
+                    c_chk.execute("""
+                    SELECT id, shift_status FROM attendance_logs
+                    WHERE employee_id = ? AND date = ? AND punch_type = 'OUT'
+                    ORDER BY id DESC LIMIT 1
+                    """, (employee_id, date_str))
+                last_out = c_chk.fetchone()
+                conn_chk.close()
+                if first_in:
+                    if last_out and "Short Leave" in (last_out["shift_status"] or ""):
+                        return "Re-entry (Post Short Leave)", shift_id, shift_name
+                    return "Re-entry", shift_id, shift_name
+
+            if diff_mins <= grace_mins:
+                if diff_mins < -30:
+                    status = f"Early Arrival ({abs(diff_mins)}m)"
+                else:
+                    status = "On-Time"
+            elif diff_mins > half_day_mins:
+                status = f"Late - Half Day ({diff_mins}m)"
+            else:
+                status = f"Late ({diff_mins}m)"
+
+            return status, shift_id, shift_name
+
+        elif punch_type == "OUT":
+            # If employee checked in today, check against their checked-in shift
+            if employee_id and date_str:
+                conn_chk = get_connection()
+                c_chk = conn_chk.cursor()
+                if company_id:
+                    c_chk.execute("""
+                    SELECT shift_id, shift_name FROM attendance_logs
+                    WHERE employee_id = ? AND date = ? AND punch_type = 'IN' AND company_id = ?
+                    ORDER BY id DESC LIMIT 1
+                    """, (employee_id, date_str, company_id))
+                else:
+                    c_chk.execute("""
+                    SELECT shift_id, shift_name FROM attendance_logs
+                    WHERE employee_id = ? AND date = ? AND punch_type = 'IN'
+                    ORDER BY id DESC LIMIT 1
+                    """, (employee_id, date_str))
+                last_in_row = c_chk.fetchone()
+                conn_chk.close()
+                if last_in_row and last_in_row["shift_id"]:
+                    in_shift = get_shift_by_id(last_in_row["shift_id"])
+                    if in_shift:
+                        matched_shift = in_shift
+                        shift_id = in_shift.get("id", shift_id)
+                        shift_name = in_shift.get("name", shift_name)
+
+            # Compare against shift end time
+            p_h, p_m = map(int, punch_time_str.split(':')[:2])
+            e_h, e_m = map(int, matched_shift.get("end_time", "18:00").split(':')[:2])
+            out_diff = (p_h * 60 + p_m - (e_h * 60 + e_m)) % 1440
+            if out_diff > 720:
+                out_diff -= 1440
+
+            if out_diff >= 0:
+                status = "Completed Shift"
+            else:
+                mins_early = abs(out_diff)
+                status = f"Early Exit ({mins_early}m)"
+
+            return status, shift_id, shift_name
+
+        return "Normal", shift_id, shift_name
+    except Exception:
+        return ("On-Time" if punch_type == "IN" else "Normal"), "", ""
+
+
+def check_and_update_short_leaves():
+    """Background check: If an employee checked OUT before shift end and hasn't re-entered within configured duration, mark Short Leave."""
+    try:
+        now = get_pkt_now()
+        today = now.strftime("%Y-%m-%d")
+        now_dt = now.replace(tzinfo=None)
+
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT id, employee_id, employee_name, time, timestamp, shift_status, company_id
+        FROM attendance_logs
+        WHERE date = ? AND punch_type = 'OUT' AND (
+            shift_status LIKE 'Early Exit%'
+            OR shift_status LIKE 'Break%'
+            OR shift_status LIKE 'Short Leave%'
+        )
+        ORDER BY id ASC
+        """, (today,))
+        out_rows = cursor.fetchall()
+        for row in out_rows:
+            log_id = row["id"]
+            emp_id = row["employee_id"]
+            emp_name = row["employee_name"]
+            ts_str = row["timestamp"]
+            cid = row["company_id"] if "company_id" in row.keys() else "default-company"
+            short_leave_thresh = int(get_setting("short_leave_minutes", "30", company_id=cid))
+            current_status = row["shift_status"] or ""
+            try:
+                out_dt = datetime.fromisoformat(ts_str) if "T" in ts_str else datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                continue
+
+            cursor.execute("""
+            SELECT id, time, timestamp FROM attendance_logs
+            WHERE employee_id = ? AND date = ? AND punch_type = 'IN' AND timestamp > ? AND company_id = ?
+            ORDER BY id ASC LIMIT 1
+            """, (emp_id, today, ts_str, cid))
+            re_in = cursor.fetchone()
+            if re_in:
+                re_in_ts = re_in["timestamp"]
+                try:
+                    re_in_dt = datetime.fromisoformat(re_in_ts) if "T" in re_in_ts else datetime.strptime(re_in_ts, "%Y-%m-%d %H:%M:%S")
+                    away_mins = int((re_in_dt - out_dt).total_seconds() / 60.0)
+                except Exception:
+                    away_mins = 0
+                if away_mins >= short_leave_thresh:
+                    new_status = f"Short Leave ({away_mins}m)"
+                else:
+                    new_status = f"Break ({away_mins}m)"
+                if current_status != new_status:
+                    cursor.execute("UPDATE attendance_logs SET shift_status = ? WHERE id = ?", (new_status, log_id))
+                    conn.commit()
+            else:
+                mins_since_out = (now_dt - out_dt).total_seconds() / 60.0
+                if mins_since_out >= float(short_leave_thresh):
+                    mins_away = int(mins_since_out)
+                    new_status = f"Short Leave ({mins_away}m away)"
+                    if current_status != new_status:
+                        cursor.execute("UPDATE attendance_logs SET shift_status = ? WHERE id = ?", (new_status, log_id))
+                        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+
+def get_last_punch_today(employee_id: str, date_str: str, company_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("""
+        SELECT id, punch_type, time, timestamp, shift_status, camera_name
+        FROM attendance_logs
+        WHERE employee_id = ? AND date = ? AND company_id = ?
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 1
+        """, (employee_id, date_str, company_id))
+    else:
+        cursor.execute("""
+        SELECT id, punch_type, time, timestamp, shift_status, camera_name
+        FROM attendance_logs
+        WHERE employee_id = ? AND date = ?
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 1
+        """, (employee_id, date_str))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def is_in_punch_cooldown(employee_id: str, cooldown_minutes: int = 5, required_punch_type: Optional[str] = None, company_id: Optional[str] = None) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        if required_punch_type:
+            cursor.execute("""
+            SELECT timestamp FROM attendance_logs
+            WHERE employee_id = ? AND punch_type = ? AND company_id = ?
+            ORDER BY id DESC LIMIT 1
+            """, (employee_id, required_punch_type, company_id))
+        else:
+            cursor.execute("""
+            SELECT timestamp FROM attendance_logs
+            WHERE employee_id = ? AND company_id = ?
+            ORDER BY id DESC LIMIT 1
+            """, (employee_id, company_id))
+    else:
+        if required_punch_type:
+            cursor.execute("""
+            SELECT timestamp FROM attendance_logs
+            WHERE employee_id = ? AND punch_type = ?
+            ORDER BY id DESC LIMIT 1
+            """, (employee_id, required_punch_type))
+        else:
+            cursor.execute("""
+            SELECT timestamp FROM attendance_logs
+            WHERE employee_id = ?
+            ORDER BY id DESC LIMIT 1
+            """, (employee_id,))
+    row = cursor.fetchone()
+    conn.close()
+    if not row or not row["timestamp"]:
+        return False
+    try:
+        last_time_str = row["timestamp"]
+        if "T" in last_time_str:
+            last_time = datetime.fromisoformat(last_time_str)
+        else:
+            last_time = datetime.strptime(last_time_str, "%Y-%m-%d %H:%M:%S")
+        diff = (datetime.now() - last_time).total_seconds() / 60.0
+        return diff < cooldown_minutes
+    except Exception:
+        return False
+
+def is_in_cooldown(employee_id: str, cooldown_minutes: int = 30) -> bool:
+    return is_in_punch_cooldown(employee_id, cooldown_minutes)
+
+def log_attendance(
+    employee_id: str,
+    employee_name: str,
+    camera_id: str,
+    camera_name: str,
+    confidence: float,
+    snapshot_path: str = "",
+    snapshot_image: str = "",
+    covering_type: str = "Normal",
+    punch_type: str = "IN",
+    company_id: Optional[str] = None
+):
+    if not company_id:
+        emp = get_employee_by_id(employee_id)
+        company_id = emp.get("company_id", "default-company") if emp else "default-company"
+
+    check_and_update_short_leaves()
+    now = get_pkt_now()
+    date_str = now.strftime("%Y-%m-%d")
+    time_str = now.strftime("%H:%M:%S")
+    timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
+
+    # Calculate shift status dynamically based on matched shift
+    shift_status, shift_id, shift_name = calculate_shift_status(time_str, punch_type, employee_id=employee_id, date_str=date_str, company_id=company_id)
+
+    # Calculate work hours for this session if checking out
+    work_hours = 0.0
+    if punch_type == "OUT":
+        last_punch = get_last_punch_today(employee_id, date_str, company_id=company_id)
+        if last_punch and last_punch.get("punch_type") == "IN":
+            try:
+                in_ts = last_punch["timestamp"]
+                in_dt = datetime.fromisoformat(in_ts) if "T" in in_ts else datetime.strptime(in_ts, "%Y-%m-%d %H:%M:%S")
+                work_seconds = max(0.0, (now.replace(tzinfo=None) - in_dt).total_seconds())
+                work_hours = round(work_seconds / 3600.0, 2)
+            except Exception:
+                work_hours = 0.0
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO attendance_logs (
+        employee_id, employee_name, camera_id, camera_name,
+        confidence, snapshot_path, snapshot_image, covering_type,
+        punch_type, shift_status, work_hours, shift_id, shift_name,
+        date, time, is_synced, timestamp, company_id
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    """, (
+        employee_id, employee_name, camera_id, camera_name,
+        confidence, snapshot_path, snapshot_image, covering_type,
+        punch_type, shift_status, work_hours, shift_id, shift_name,
+        date_str, time_str, timestamp_str, company_id
+    ))
     log_id = cursor.lastrowid
+    conn.commit()
     conn.close()
     return log_id
 
-def get_attendance_logs(date_filter: Optional[str] = None, search: Optional[str] = None, limit: int = 200):
+def add_manual_attendance(
+    employee_id: str,
+    employee_name: Optional[str] = None,
+    date_str: Optional[str] = None,
+    time_str: Optional[str] = None,
+    punch_type: str = "IN",
+    reason: str = "Manual Admin Punch",
+    camera_name: str = "Admin Manual Entry",
+    company_id: Optional[str] = None
+) -> Dict[str, Any]:
+    """Records manual attendance with dynamic shift compliance calculation."""
+    try:
+        employee_id = str(employee_id).strip()
+        if not company_id:
+            emp = get_employee_by_id(employee_id)
+            company_id = emp.get("company_id", "default-company") if emp else "default-company"
+
+        if not employee_name or not str(employee_name).strip():
+            emp = get_employee_by_id(employee_id, company_id=company_id)
+            if emp and emp.get("name"):
+                employee_name = emp["name"]
+            else:
+                employee_name = f"Staff #{employee_id}"
+        else:
+            employee_name = str(employee_name).strip()
+
+        now = datetime.now()
+        if not date_str or not str(date_str).strip():
+            date_str = now.strftime("%Y-%m-%d")
+        else:
+            date_str = str(date_str).strip()
+            if "/" in date_str:
+                for fmt in ["%m/%d/%Y", "%d/%m/%Y", "%Y/%m/%d"]:
+                    try:
+                        date_str = datetime.strptime(date_str, fmt).strftime("%Y-%m-%d")
+                        break
+                    except ValueError:
+                        pass
+
+        if not time_str or not str(time_str).strip():
+            time_str = now.strftime("%H:%M:%S")
+        else:
+            time_str = str(time_str).strip()
+            if "AM" in time_str.upper() or "PM" in time_str.upper():
+                for tfmt in ["%I:%M:%S %p", "%I:%M %p", "%I:%M:%S%p", "%I:%M%p"]:
+                    try:
+                        time_str = datetime.strptime(time_str.upper().strip(), tfmt).strftime("%H:%M:%S")
+                        break
+                    except ValueError:
+                        pass
+            if len(time_str) == 5:
+                time_str += ":00"
+
+        timestamp_str = f"{date_str} {time_str}"
+        shift_status, shift_id, shift_name = calculate_shift_status(time_str, punch_type, employee_id=employee_id, date_str=date_str, company_id=company_id)
+        if reason:
+            shift_status = f"{shift_status} - {reason}"
+
+        work_hours = 0.0
+        if punch_type == "OUT":
+            conn_prev = get_connection()
+            c_prev = conn_prev.cursor()
+            c_prev.execute("""
+            SELECT time, timestamp FROM attendance_logs
+            WHERE employee_id = ? AND date = ? AND (punch_type = 'IN' OR punch_type IS NULL) AND company_id = ?
+            ORDER BY timestamp ASC LIMIT 1
+            """, (employee_id, date_str, company_id))
+            in_row = c_prev.fetchone()
+            conn_prev.close()
+            if in_row:
+                try:
+                    in_dt = datetime.strptime(f"{date_str} {in_row['time']}", "%Y-%m-%d %H:%M:%S")
+                    out_dt = datetime.strptime(timestamp_str, "%Y-%m-%d %H:%M:%S")
+                    diff = max(0.0, (out_dt - in_dt).total_seconds())
+                    work_hours = round(diff / 3600.0, 2)
+                except Exception:
+                    work_hours = 0.0
+
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO attendance_logs (
+            employee_id, employee_name, camera_id, camera_name,
+            confidence, snapshot_path, snapshot_image, covering_type,
+            punch_type, shift_status, work_hours, shift_id, shift_name,
+            date, time, is_synced, timestamp, company_id
+        )
+        VALUES (?, ?, 'manual_entry', ?, 1.0, '', '', 'Normal', ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+        """, (
+            employee_id, employee_name, camera_name,
+            punch_type, shift_status, work_hours, shift_id, shift_name,
+            date_str, time_str, timestamp_str, company_id
+        ))
+        new_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
+
+        return {
+            "success": True,
+            "id": new_id,
+            "employee_id": employee_id,
+            "employee_name": employee_name,
+            "punch_type": punch_type,
+            "shift_status": shift_status,
+            "date": date_str,
+            "time": time_str,
+            "work_hours": work_hours
+        }
+    except Exception as e:
+        logger.error(f"Error in add_manual_attendance: {e}", exc_info=True)
+        return {
+            "success": False,
+            "error": str(e)
+        }
+
+def get_attendance_logs(date_filter: Optional[str] = None, search: Optional[str] = None, shift_filter: Optional[str] = None, limit: int = 200, company_id: Optional[str] = None):
+    check_and_update_short_leaves()
     conn = get_connection()
     cursor = conn.cursor()
-    query = "SELECT * FROM attendance_logs WHERE 1=1"
+    query = """
+    SELECT id, employee_id, employee_name, camera_id, camera_name, confidence,
+           snapshot_path, snapshot_image, covering_type, punch_type, shift_status, work_hours,
+           shift_id, shift_name, date, time, timestamp, company_id
+    FROM attendance_logs
+    """
     params = []
-    
+    conditions = []
+    if company_id:
+        conditions.append("company_id = ?")
+        params.append(company_id)
     if date_filter:
-        query += " AND date = ?"
+        conditions.append("date = ?")
         params.append(date_filter)
     if search:
-        query += " AND (employee_name LIKE ? OR employee_id LIKE ? OR camera_name LIKE ?)"
-        wildcard = f"%{search}%"
-        params.extend([wildcard, wildcard, wildcard])
-        
-    query += " ORDER BY id DESC LIMIT ?"
+        conditions.append("(employee_name LIKE ? OR employee_id LIKE ?)")
+        params.extend([f"%{search}%", f"%{search}%"])
+    if shift_filter:
+        conditions.append("shift_id = ?")
+        params.append(shift_filter)
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
     params.append(limit)
-    
     cursor.execute(query, params)
     rows = cursor.fetchall()
     conn.close()
@@ -522,97 +1472,127 @@ def get_attendance_logs(date_filter: Optional[str] = None, search: Optional[str]
 def delete_attendance_log(log_id: int):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT employee_id, date, snapshot_path FROM attendance_logs WHERE id = ?", (log_id,))
+    cursor.execute("SELECT snapshot_path FROM attendance_logs WHERE id = ?", (log_id,))
     row = cursor.fetchone()
-    if row:
-        emp_id = row["employee_id"]
-        d_str = row["date"]
-        snap_path = row["snapshot_path"]
-        if snap_path:
-            snap_file = os.path.join(SNAPSHOTS_DIR, snap_path)
-            if os.path.exists(snap_file):
-                try:
-                    os.remove(snap_file)
-                except Exception:
-                    pass
-            # Remove associated entry from detection_events
-            cursor.execute("DELETE FROM detection_events WHERE snapshot_path = ?", (snap_path,))
-        cursor.execute("DELETE FROM detection_events WHERE employee_id = ? AND date = ? AND event_type LIKE '%First Check-In%'", (emp_id, d_str))
-
+    if row and row["snapshot_path"] and os.path.exists(row["snapshot_path"]):
+        try:
+            os.remove(row["snapshot_path"])
+        except Exception:
+            pass
     cursor.execute("DELETE FROM attendance_logs WHERE id = ?", (log_id,))
     conn.commit()
     conn.close()
 
-def has_attendance_today(employee_id: str, date_str: Optional[str] = None) -> bool:
+def has_attendance_today(employee_id: str, date_str: Optional[str] = None, company_id: Optional[str] = None) -> bool:
     if not date_str:
-        date_str = datetime.now().strftime("%Y-%m-%d")
+        date_str = get_pkt_now().strftime("%Y-%m-%d")
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id FROM attendance_logs WHERE employee_id = ? AND date = ? LIMIT 1", (employee_id, date_str))
+    if company_id:
+        cursor.execute("SELECT id FROM attendance_logs WHERE employee_id = ? AND date = ? AND company_id = ? LIMIT 1", (employee_id, date_str, company_id))
+    else:
+        cursor.execute("SELECT id FROM attendance_logs WHERE employee_id = ? AND date = ? LIMIT 1", (employee_id, date_str))
     row = cursor.fetchone()
     conn.close()
     return row is not None
 
-# Detection Events Operations (when person reappears in front of camera)
-def is_in_event_cooldown(employee_id: str, cooldown_minutes: int = 5) -> bool:
+# Detection Events CRUD
+def is_in_event_cooldown(employee_id: str, cooldown_minutes: int = 5, company_id: Optional[str] = None) -> bool:
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("""
-    SELECT timestamp FROM detection_events 
-    WHERE employee_id = ? 
-    ORDER BY id DESC LIMIT 1
-    """, (employee_id,))
+    if company_id:
+        cursor.execute("SELECT timestamp FROM detection_events WHERE employee_id = ? AND company_id = ? ORDER BY id DESC LIMIT 1", (employee_id, company_id))
+    else:
+        cursor.execute("SELECT timestamp FROM detection_events WHERE employee_id = ? ORDER BY id DESC LIMIT 1", (employee_id,))
     row = cursor.fetchone()
     conn.close()
-    
-    if not row:
+    if not row or not row["timestamp"]:
         return False
-        
     try:
-        last_time = datetime.fromisoformat(row["timestamp"])
+        last_time_str = row["timestamp"]
+        if "T" in last_time_str:
+            last_time = datetime.fromisoformat(last_time_str)
+        else:
+            last_time = datetime.strptime(last_time_str, "%Y-%m-%d %H:%M:%S")
         diff = (datetime.now() - last_time).total_seconds() / 60.0
         return diff < cooldown_minutes
     except Exception:
         return False
 
-def log_detection_event(employee_id: str, employee_name: str, camera_id: str, camera_name: str, confidence: float, snapshot_path: str = "", event_type: str = "Passage / Re-entry", snapshot_image: str = "", covering_type: str = "Normal", is_alert: int = 0) -> int:
-    now = datetime.now()
+def log_detection_event(
+    employee_id: str,
+    employee_name: str,
+    camera_id: str,
+    camera_name: str,
+    confidence: float,
+    snapshot_path: str = "",
+    event_type: str = "Passage / Re-entry",
+    snapshot_image: str = "",
+    covering_type: str = "Normal",
+    is_alert: int = 0,
+    company_id: Optional[str] = None
+) -> int:
+    now = get_pkt_now()
     date_str = now.strftime("%Y-%m-%d")
     time_str = now.strftime("%H:%M:%S")
-    
-    # If snapshot_image is not provided but snapshot_path exists, generate base64
-    if not snapshot_image and snapshot_path:
-        p = os.path.join(SNAPSHOTS_DIR, snapshot_path)
-        snapshot_image = image_file_to_base64(p)
+    timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_connection()
     cursor = conn.cursor()
+
+    if not company_id:
+        cursor.execute("SELECT company_id FROM camera_configs WHERE id = ?", (camera_id,))
+        c_row = cursor.fetchone()
+        if c_row and c_row["company_id"]:
+            company_id = c_row["company_id"]
+        elif employee_id and employee_id != "UNKNOWN":
+            cursor.execute("SELECT company_id FROM employees WHERE employee_id = ?", (employee_id,))
+            e_row = cursor.fetchone()
+            if e_row and e_row["company_id"]:
+                company_id = e_row["company_id"]
+        if not company_id:
+            company_id = "default-company"
+
     cursor.execute("""
-    INSERT INTO detection_events (employee_id, employee_name, camera_id, camera_name, confidence, snapshot_path, snapshot_image, covering_type, is_alert, date, time, event_type, timestamp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (employee_id, employee_name, camera_id, camera_name, confidence, snapshot_path, snapshot_image, covering_type, is_alert, date_str, time_str, event_type, now.isoformat()))
-    conn.commit()
+    INSERT INTO detection_events (
+        employee_id, employee_name, camera_id, camera_name,
+        confidence, snapshot_path, snapshot_image, covering_type,
+        is_alert, date, time, event_type, is_synced, timestamp, company_id
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    """, (
+        employee_id, employee_name, camera_id, camera_name,
+        confidence, snapshot_path, snapshot_image, covering_type,
+        is_alert, date_str, time_str, event_type, timestamp_str, company_id
+    ))
     event_id = cursor.lastrowid
+    conn.commit()
     conn.close()
     return event_id
 
-def get_detection_events(date_filter: Optional[str] = None, search: Optional[str] = None, limit: int = 200) -> List[Dict[str, Any]]:
+def get_detection_events(date_filter: Optional[str] = None, search: Optional[str] = None, limit: int = 200, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
-    query = "SELECT * FROM detection_events WHERE 1=1"
+    query = """
+    SELECT id, employee_id, employee_name, camera_id, camera_name, confidence,
+           snapshot_path, snapshot_image, covering_type, is_alert, date, time, event_type, timestamp, company_id
+    FROM detection_events
+    """
     params = []
-    
+    conditions = []
+    if company_id:
+        conditions.append("company_id = ?")
+        params.append(company_id)
     if date_filter:
-        query += " AND date = ?"
+        conditions.append("date = ?")
         params.append(date_filter)
     if search:
-        query += " AND (employee_name LIKE ? OR employee_id LIKE ? OR camera_name LIKE ?)"
-        wildcard = f"%{search}%"
-        params.extend([wildcard, wildcard, wildcard])
-        
-    query += " ORDER BY id DESC LIMIT ?"
+        conditions.append("(employee_name LIKE ? OR employee_id LIKE ?)")
+        params.extend([f"%{search}%", f"%{search}%"])
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
     params.append(limit)
-    
     cursor.execute(query, params)
     rows = cursor.fetchall()
     conn.close()
@@ -621,61 +1601,74 @@ def get_detection_events(date_filter: Optional[str] = None, search: Optional[str
 def delete_detection_event(event_id: int):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT employee_id, date, snapshot_path, event_type FROM detection_events WHERE id = ?", (event_id,))
+    cursor.execute("SELECT snapshot_path FROM detection_events WHERE id = ?", (event_id,))
     row = cursor.fetchone()
-    if row:
-        snap_path = row["snapshot_path"]
-        emp_id = row["employee_id"]
-        d_str = row["date"]
-        ev_type = row["event_type"] or ""
-
-        if snap_path:
-            snap_file = os.path.join(SNAPSHOTS_DIR, snap_path)
-            if os.path.exists(snap_file):
-                try:
-                    os.remove(snap_file)
-                except Exception:
-                    pass
-            # If this event was tied to an attendance log, purge it from attendance_logs as well
-            cursor.execute("DELETE FROM attendance_logs WHERE snapshot_path = ?", (snap_path,))
-
-        if "First Check-In" in ev_type:
-            cursor.execute("DELETE FROM attendance_logs WHERE employee_id = ? AND date = ?", (emp_id, d_str))
-
+    if row and row["snapshot_path"] and os.path.exists(row["snapshot_path"]):
+        try:
+            os.remove(row["snapshot_path"])
+        except Exception:
+            pass
     cursor.execute("DELETE FROM detection_events WHERE id = ?", (event_id,))
     conn.commit()
     conn.close()
 
-# Unknown faces operations
-def log_unknown_face(camera_id: str, camera_name: str, snapshot_path: str, confidence: float = 0.0, snapshot_image: str = "", covering_type: str = "Normal", is_alert: int = 0) -> int:
-    now = datetime.now()
+# Unknown Faces CRUD
+def log_unknown_face(
+    camera_id: str,
+    camera_name: str,
+    snapshot_path: str,
+    confidence: float = 0.0,
+    snapshot_image: str = "",
+    covering_type: str = "Normal",
+    is_alert: int = 0,
+    company_id: Optional[str] = None
+) -> int:
+    now = get_pkt_now()
     date_str = now.strftime("%Y-%m-%d")
     time_str = now.strftime("%H:%M:%S")
-    
-    if not snapshot_image and snapshot_path:
-        p = os.path.join(UNKNOWN_DIR, snapshot_path)
-        snapshot_image = image_file_to_base64(p)
+    timestamp_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_connection()
     cursor = conn.cursor()
+
+    if not company_id:
+        cursor.execute("SELECT company_id FROM camera_configs WHERE id = ?", (camera_id,))
+        c_row = cursor.fetchone()
+        company_id = c_row["company_id"] if c_row and c_row["company_id"] else "default-company"
+
     cursor.execute("""
-    INSERT INTO unknown_faces (camera_id, camera_name, snapshot_path, snapshot_image, confidence, covering_type, is_alert, date, time, timestamp)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    """, (camera_id, camera_name, snapshot_path, snapshot_image, confidence, covering_type, is_alert, date_str, time_str, now.isoformat()))
+    INSERT INTO unknown_faces (
+        camera_id, camera_name, snapshot_path, snapshot_image,
+        confidence, covering_type, is_alert, date, time, is_synced, timestamp, company_id
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+    """, (
+        camera_id, camera_name, snapshot_path, snapshot_image,
+        confidence, covering_type, is_alert, date_str, time_str, timestamp_str, company_id
+    ))
+    unknown_id = cursor.lastrowid
     conn.commit()
-    u_id = cursor.lastrowid
     conn.close()
-    return u_id
+    return unknown_id
 
-def get_unknown_faces(date_filter: Optional[str] = None, limit: int = 150) -> List[Dict[str, Any]]:
+def get_unknown_faces(date_filter: Optional[str] = None, limit: int = 150, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
-    query = "SELECT * FROM unknown_faces WHERE 1=1"
+    query = """
+    SELECT id, camera_id, camera_name, snapshot_path, snapshot_image, confidence, covering_type, is_alert, date, time, timestamp, company_id
+    FROM unknown_faces
+    """
     params = []
+    conditions = []
+    if company_id:
+        conditions.append("company_id = ?")
+        params.append(company_id)
     if date_filter:
-        query += " AND date = ?"
+        conditions.append("date = ?")
         params.append(date_filter)
-    query += " ORDER BY id DESC LIMIT ?"
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
+    query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
     params.append(limit)
     cursor.execute(query, params)
     rows = cursor.fetchall()
@@ -695,79 +1688,119 @@ def delete_unknown_face(unknown_id: int):
     cursor = conn.cursor()
     cursor.execute("SELECT snapshot_path FROM unknown_faces WHERE id = ?", (unknown_id,))
     row = cursor.fetchone()
-    if row and row["snapshot_path"]:
-        snap_file = os.path.join(UNKNOWN_DIR, row["snapshot_path"])
-        if os.path.exists(snap_file):
-            try:
-                os.remove(snap_file)
-            except Exception:
-                pass
+    if row and row["snapshot_path"] and os.path.exists(row["snapshot_path"]):
+        try:
+            os.remove(row["snapshot_path"])
+        except Exception:
+            pass
     cursor.execute("DELETE FROM unknown_faces WHERE id = ?", (unknown_id,))
     conn.commit()
     conn.close()
 
-
-# Camera configs
-def get_cameras():
+# Cameras CRUD
+def get_cameras(company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT * FROM camera_configs ORDER BY id ASC")
+    if company_id:
+        cursor.execute("SELECT * FROM camera_configs WHERE company_id = ? ORDER BY id ASC", (company_id,))
+    else:
+        cursor.execute("SELECT * FROM camera_configs ORDER BY id ASC")
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
-def update_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int, frame_skip: int):
+def update_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int, frame_skip: int, company_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()
+    cursor.execute("SELECT id, company_id FROM camera_configs WHERE id = ?", (cam_id,))
+    row = cursor.fetchone()
+    if not row:
+        conn.close()
+        return None
+
+    cam_cid = row["company_id"] or "default-company"
+    # If company_id is provided and caller is scoped tenant admin, ensure they own this camera
+    if company_id and company_id != "default-company" and cam_cid != company_id:
+        conn.close()
+        return None
+
     cursor.execute("""
-    UPDATE camera_configs 
+    UPDATE camera_configs
     SET name = ?, rtsp_url = ?, is_enabled = ?, frame_skip = ?
     WHERE id = ?
     """, (name, rtsp_url, is_enabled, frame_skip, cam_id))
     conn.commit()
     conn.close()
+    return {
+        "id": cam_id,
+        "name": name,
+        "rtsp_url": rtsp_url,
+        "is_enabled": is_enabled,
+        "frame_skip": frame_skip,
+        "company_id": cam_cid
+    }
 
-def add_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int = 1, frame_skip: int = 2):
+def add_camera(cam_id: str, name: str, rtsp_url: str, is_enabled: int = 1, frame_skip: int = 2, company_id: str = "default-company"):
     conn = get_connection()
     cursor = conn.cursor()
+    # Safeguard: Never overwrite a camera belonging to a different company
+    cursor.execute("SELECT id, company_id FROM camera_configs WHERE id = ?", (cam_id,))
+    existing = cursor.fetchone()
+    if existing and existing["company_id"] != company_id:
+        import time
+        clean_cid = company_id.replace('-', '_')[:10]
+        cam_id = f"cam_{clean_cid}_{int(time.time())}"
+
     cursor.execute("""
-    INSERT OR REPLACE INTO camera_configs (id, name, rtsp_url, is_enabled, frame_skip, target_width, target_height)
-    VALUES (?, ?, ?, ?, ?, 640, 360)
-    """, (cam_id, name, rtsp_url, is_enabled, frame_skip))
+    INSERT OR REPLACE INTO camera_configs (id, name, rtsp_url, is_enabled, frame_skip, target_width, target_height, company_id)
+    VALUES (?, ?, ?, ?, ?, 640, 360, ?)
+    """, (cam_id, name, rtsp_url, is_enabled, frame_skip, company_id))
     conn.commit()
     conn.close()
+    return cam_id
 
-def delete_camera(cam_id: str):
+def delete_camera(cam_id: str, company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("DELETE FROM camera_configs WHERE id = ?", (cam_id,))
+    if company_id:
+        cursor.execute("DELETE FROM camera_configs WHERE id = ? AND company_id = ?", (cam_id, company_id))
+    else:
+        cursor.execute("DELETE FROM camera_configs WHERE id = ?", (cam_id,))
     conn.commit()
     conn.close()
 
-# System settings
-def get_setting(key: str, default: str = "") -> str:
+# System Settings
+def get_setting(key: str, default: str = "", company_id: Optional[str] = "default-company") -> str:
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute("SELECT value FROM system_settings WHERE key = ?", (key,))
+        target_cid = company_id or "default-company"
+        cursor.execute("SELECT value FROM system_settings WHERE key = ? AND company_id = ?", (key, target_cid))
         row = cursor.fetchone()
+        if not row and target_cid != "default-company":
+            cursor.execute("SELECT value FROM system_settings WHERE key = ? AND company_id = 'default-company'", (key,))
+            row = cursor.fetchone()
         conn.close()
         return row["value"] if row else default
     except Exception:
         return default
 
-def update_setting(key: str, value: str):
+def update_setting(key: str, value: str, company_id: Optional[str] = "default-company"):
     try:
         conn = get_connection()
         cursor = conn.cursor()
-        cursor.execute("INSERT OR REPLACE INTO system_settings (key, value) VALUES (?, ?)", (key, str(value)))
+        target_cid = company_id or "default-company"
+        cursor.execute("""
+        INSERT INTO system_settings (key, value, company_id)
+        VALUES (?, ?, ?)
+        ON CONFLICT(key, company_id) DO UPDATE SET value = excluded.value
+        """, (key, str(value), target_cid))
         conn.commit()
         conn.close()
     except Exception:
         pass
 
-# --- Supabase Cloud Sync Operations ---
-
+# Cloud Sync Helpers
 def get_unsynced_employees(limit: int = 100):
     conn = get_connection()
     cursor = conn.cursor()
@@ -852,7 +1885,6 @@ def get_sync_summary():
     cursor.execute("SELECT count(*) as count FROM employees WHERE is_synced = 0")
     pending_emp = cursor.fetchone()["count"]
     conn.close()
-
     total_pending = pending_att + pending_events + pending_unknown + pending_emp
     return {
         "pending_attendance": pending_att,
@@ -862,12 +1894,213 @@ def get_sync_summary():
         "total_pending": total_pending
     }
 
-# Auto-initialize database tables on module import
 try:
     init_db()
-except Exception as _e:
+except Exception:
     pass
 
 if __name__ == "__main__":
     init_db()
     print("Database initialized successfully at:", DB_PATH)
+
+
+# ====================================================================
+# Multi-Tenant Company Management Functions
+# ====================================================================
+
+def get_companies() -> List[Dict[str, Any]]:
+    """Retrieves all registered client companies with live counts."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT c.*,
+           (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id) as employee_count,
+           (SELECT COUNT(*) FROM camera_configs cam WHERE cam.company_id = c.id) as camera_count,
+           (SELECT COUNT(*) FROM shifts s WHERE s.company_id = c.id) as shift_count
+    FROM companies c
+    ORDER BY c.created_at ASC
+    """)
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_company_by_id(company_id: str) -> Optional[Dict[str, Any]]:
+    """Retrieves a single company profile with statistics."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    SELECT c.*,
+           (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id) as employee_count,
+           (SELECT COUNT(*) FROM camera_configs cam WHERE cam.company_id = c.id) as camera_count,
+           (SELECT COUNT(*) FROM shifts s WHERE s.company_id = c.id) as shift_count
+    FROM companies c
+    WHERE c.id = ?
+    """, (company_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def create_company(
+    name: str,
+    slug: str,
+    max_cameras: int = 4,
+    max_employees: int = 100,
+    license_key: Optional[str] = None,
+    contact_email: str = "",
+    contact_phone: str = "",
+    plan: str = "Enterprise Pro"
+) -> Dict[str, Any]:
+    """Registers a new company tenant with isolated quota and license key."""
+    import secrets
+    clean_slug = slug.strip().lower()
+    cid = f"comp_{clean_slug[:10]}_{secrets.token_hex(2)}"
+    if not license_key:
+        license_key = f"DS-{clean_slug.upper()[:4]}-{secrets.token_hex(3).upper()}"
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM companies WHERE LOWER(slug) = ?", (clean_slug,))
+    if cursor.fetchone():
+        conn.close()
+        raise ValueError(f"Company slug code '{clean_slug}' is already registered. Please choose another slug.")
+
+    cursor.execute("""
+    INSERT INTO companies (id, name, slug, license_key, max_cameras, max_employees, status, contact_email, contact_phone, plan)
+    VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+    """, (cid, name.strip(), clean_slug, license_key, max_cameras, max_employees, contact_email.strip(), contact_phone.strip(), plan))
+
+    # Also automatically create a default General Shift for the new company
+    shift_id = f"gen_{cid}"
+    cursor.execute("""
+    INSERT OR IGNORE INTO shifts (id, name, start_time, end_time, grace_minutes, short_leave_minutes, full_day_hours, half_day_hours, is_night_shift, is_enabled, color_code, company_id)
+    VALUES (?, 'General Shift', '09:00', '18:00', 15, 30, 8.0, 4.0, 0, 1, 'orange', ?)
+    """, (shift_id, cid))
+
+    conn.commit()
+    conn.close()
+    return get_company_by_id(cid)
+
+
+def update_company(company_id: str, data: Dict[str, Any]) -> bool:
+    """Updates company quota, status or details."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    UPDATE companies
+    SET name = COALESCE(?, name),
+        max_cameras = COALESCE(?, max_cameras),
+        max_employees = COALESCE(?, max_employees),
+        status = COALESCE(?, status),
+        contact_email = COALESCE(?, contact_email),
+        contact_phone = COALESCE(?, contact_phone),
+        plan = COALESCE(?, plan)
+    WHERE id = ?
+    """, (
+        data.get("name"),
+        data.get("max_cameras"),
+        data.get("max_employees"),
+        data.get("status"),
+        data.get("contact_email"),
+        data.get("contact_phone"),
+        data.get("plan"),
+        company_id
+    ))
+    updated = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
+
+
+def delete_company(company_id: str) -> bool:
+    """Deletes a company and cascades its associated records (protects default company)."""
+    if company_id == "default-company":
+        return False
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM companies WHERE id = ?", (company_id,))
+    deleted = cursor.rowcount > 0
+    cursor.execute("DELETE FROM users WHERE company_id = ?", (company_id,))
+    cursor.execute("DELETE FROM employees WHERE company_id = ?", (company_id,))
+    cursor.execute("DELETE FROM camera_configs WHERE company_id = ?", (company_id,))
+    cursor.execute("DELETE FROM shifts WHERE company_id = ?", (company_id,))
+    cursor.execute("DELETE FROM attendance_logs WHERE company_id = ?", (company_id,))
+    cursor.execute("DELETE FROM detection_events WHERE company_id = ?", (company_id,))
+    cursor.execute("DELETE FROM unknown_faces WHERE company_id = ?", (company_id,))
+    conn.commit()
+    conn.close()
+    return deleted
+
+
+# ====================================================================
+# Subscription Requests / Customer Onboarding Pipeline
+# ====================================================================
+
+def create_subscription_request(data: Dict[str, Any]) -> int:
+    """Inserts a new self-service customer subscription request."""
+    import re
+    company_name = str(data.get("company_name", "")).strip()
+    contact_name = str(data.get("contact_name", "")).strip()
+    email = str(data.get("email", "")).strip().lower()
+    phone = str(data.get("phone", "")).strip()
+    plan_id = str(data.get("plan_id", "pro")).strip().lower()
+    plan_name = str(data.get("plan_name", "Business Pro Plan")).strip()
+    billing_cycle = str(data.get("billing_cycle", "monthly")).strip().lower()
+    max_employees = int(data.get("max_employees", 100))
+    max_cameras = int(data.get("max_cameras", 4))
+    notes = str(data.get("notes", "")).strip()
+
+    # Generate clean suggested slug
+    raw_slug = re.sub(r'[^a-z0-9]', '', company_name.lower())[:12] or "company"
+    slug = data.get("slug") or raw_slug
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+    INSERT INTO subscription_requests (
+        company_name, slug, contact_name, email, phone,
+        plan_id, plan_name, billing_cycle, max_employees, max_cameras, notes, status
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+    """, (company_name, slug, contact_name, email, phone, plan_id, plan_name, billing_cycle, max_employees, max_cameras, notes))
+    req_id = cursor.lastrowid
+    conn.commit()
+    conn.close()
+    return req_id
+
+
+def get_subscription_requests(status_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Fetches all subscription requests for Super Admin review."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    if status_filter and status_filter.lower() not in ["all", ""]:
+        cursor.execute("SELECT * FROM subscription_requests WHERE status = ? ORDER BY id DESC", (status_filter.lower(),))
+    else:
+        cursor.execute("SELECT * FROM subscription_requests ORDER BY id DESC")
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+
+def get_subscription_request_by_id(req_id: int) -> Optional[Dict[str, Any]]:
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT * FROM subscription_requests WHERE id = ?", (req_id,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+
+def update_subscription_request_status(req_id: int, status: str, company_id: Optional[str] = None, admin_username: Optional[str] = None) -> bool:
+    conn = get_connection()
+    cursor = conn.cursor()
+    now_str = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
+    cursor.execute("""
+    UPDATE subscription_requests
+    SET status = ?, company_id = COALESCE(?, company_id), admin_username = COALESCE(?, admin_username), approved_at = ?
+    WHERE id = ?
+    """, (status, company_id, admin_username, now_str if status == "approved" else None, req_id))
+    ok = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return ok

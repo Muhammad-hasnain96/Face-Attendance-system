@@ -2,7 +2,7 @@ import hashlib
 import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Tuple, Dict, Any, List
-from backend.database import get_connection
+from backend.database import get_connection, get_pkt_now
 
 
 def hash_password(password: str, salt: Optional[str] = None) -> Tuple[str, str]:
@@ -66,6 +66,16 @@ def init_auth_tables():
     except Exception:
         pass
 
+    try:
+        cursor.execute("ALTER TABLE users ADD COLUMN company_id TEXT DEFAULT NULL")
+    except Exception:
+        pass
+
+    try:
+        cursor.execute("ALTER TABLE user_sessions ADD COLUMN company_id TEXT DEFAULT NULL")
+    except Exception:
+        pass
+
     conn.commit()
     conn.close()
 
@@ -73,20 +83,23 @@ def init_auth_tables():
 
 
 def ensure_default_admin():
-    """Ensures at least one default administrator account exists (admin / digitalsoft)."""
+    """Ensures at least one default administrator account exists (admin / digitalsoft) with super_admin privileges."""
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id FROM users WHERE role = 'admin' LIMIT 1")
+    cursor.execute("SELECT id, role FROM users WHERE username = 'admin' LIMIT 1")
     user = cursor.fetchone()
 
     if not user:
         p_hash, salt = hash_password("digitalsoft")
         cursor.execute("""
-        INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
-        VALUES (?, ?, ?, ?, ?, NULL)
-        """, ("admin", p_hash, salt, "admin", "System Administrator"))
+        INSERT INTO users (username, password_hash, salt, role, full_name, employee_id, company_id)
+        VALUES (?, ?, ?, 'super_admin', 'System Super Administrator', NULL, NULL)
+        """, ("admin", p_hash, salt))
         conn.commit()
-        print(" -> [Auth] Initialized default admin account: Username: 'admin'")
+        print(" -> [Auth] Initialized default super admin account: Username: 'admin'")
+    elif user["role"] == "admin":
+        cursor.execute("UPDATE users SET role = 'super_admin' WHERE id = ?", (user["id"],))
+        conn.commit()
 
     conn.close()
 
@@ -110,27 +123,34 @@ def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
         except Exception:
             pass
 
+        company_id = None
+        try:
+            company_id = row["company_id"]
+        except Exception:
+            pass
+
         return {
             "id": row["id"],
             "username": row["username"],
             "role": row["role"],
             "full_name": row["full_name"],
-            "employee_id": emp_id
+            "employee_id": emp_id,
+            "company_id": company_id
         }
     return None
 
 
-def create_session(user_id: int, username: str, role: str = "admin", employee_id: Optional[str] = None, days_valid: int = 7) -> str:
+def create_session(user_id: int, username: str, role: str = "admin", employee_id: Optional[str] = None, company_id: Optional[str] = None, days_valid: int = 7) -> str:
     """Creates a cryptographically secure session token valid for days_valid days."""
     token = secrets.token_urlsafe(36)
-    expires_at = (datetime.now() + timedelta(days=days_valid)).strftime("%Y-%m-%d %H:%M:%S")
+    expires_at = (get_pkt_now() + timedelta(days=days_valid)).strftime("%Y-%m-%d %H:%M:%S")
 
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    INSERT INTO user_sessions (token, user_id, username, role, employee_id, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-    """, (token, user_id, username, role, employee_id, expires_at))
+    INSERT INTO user_sessions (token, user_id, username, role, employee_id, company_id, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (token, user_id, username, role, employee_id, company_id, expires_at))
     conn.commit()
     conn.close()
 
@@ -142,11 +162,11 @@ def verify_session(token: str) -> Optional[Dict[str, Any]]:
     if not token:
         return None
 
-    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    now_str = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
     conn = get_connection()
     cursor = conn.cursor()
     cursor.execute("""
-    SELECT s.token, s.user_id, s.username, s.role, s.employee_id, s.expires_at, u.full_name
+    SELECT s.token, s.user_id, s.username, s.role, s.employee_id, s.company_id, s.expires_at, u.full_name
     FROM user_sessions s
     JOIN users u ON s.user_id = u.id
     WHERE s.token = ? AND s.expires_at > ?
@@ -161,6 +181,12 @@ def verify_session(token: str) -> Optional[Dict[str, Any]]:
         except Exception:
             pass
 
+        comp_id = None
+        try:
+            comp_id = row["company_id"]
+        except Exception:
+            pass
+
         return {
             "token": row["token"],
             "user_id": row["user_id"],
@@ -168,6 +194,7 @@ def verify_session(token: str) -> Optional[Dict[str, Any]]:
             "role": row["role"],
             "full_name": row["full_name"],
             "employee_id": emp_id,
+            "company_id": comp_id,
             "expires_at": row["expires_at"]
         }
     return None
@@ -259,10 +286,18 @@ def create_user(username: str, password: str, role: str = "hr", full_name: str =
     return True, f"Account for {username} ({role.upper()}) created successfully.", new_id
 
 
-def set_employee_credentials(employee_id: str, username: str, password: str, full_name: str = "") -> Tuple[bool, str]:
+def set_employee_credentials(employee_id: str, username: str, password: str, full_name: str = "", company_id: Optional[str] = None) -> Tuple[bool, str]:
     """Creates or updates portal credentials for a specific employee."""
     employee_id = employee_id.strip().upper()
     username = username.strip().lower()
+
+    if not company_id:
+        conn_temp = get_connection()
+        cur_t = conn_temp.cursor()
+        cur_t.execute("SELECT company_id FROM employees WHERE employee_id = ?", (employee_id,))
+        emp_r = cur_t.fetchone()
+        conn_temp.close()
+        company_id = emp_r["company_id"] if emp_r and emp_r["company_id"] else "default-company"
 
     if not username or not password:
         return False, "Username and password cannot be empty."
@@ -289,9 +324,9 @@ def set_employee_credentials(employee_id: str, username: str, password: str, ful
         # Update existing employee account
         cursor.execute("""
         UPDATE users 
-        SET username = ?, password_hash = ?, salt = ?, full_name = ?
+        SET username = ?, password_hash = ?, salt = ?, full_name = ?, company_id = ?
         WHERE id = ?
-        """, (username, p_hash, salt, full_name or username.title(), emp_user["id"]))
+        """, (username, p_hash, salt, full_name or username.title(), company_id, emp_user["id"]))
         cursor.execute("DELETE FROM user_sessions WHERE user_id = ?", (emp_user["id"],))
         conn.commit()
         conn.close()
@@ -299,9 +334,9 @@ def set_employee_credentials(employee_id: str, username: str, password: str, ful
     else:
         # Insert new employee account
         cursor.execute("""
-        INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
-        VALUES (?, ?, ?, 'employee', ?, ?)
-        """, (username, p_hash, salt, full_name or username.title(), employee_id))
+        INSERT INTO users (username, password_hash, salt, role, full_name, employee_id, company_id)
+        VALUES (?, ?, ?, 'employee', ?, ?, ?)
+        """, (username, p_hash, salt, full_name or username.title(), employee_id, company_id))
         conn.commit()
         conn.close()
         return True, f"Portal access created for Employee {employee_id} ({username})."
@@ -361,3 +396,40 @@ def get_user_by_employee_id(employee_id: str) -> Optional[Dict[str, Any]]:
     row = cursor.fetchone()
     conn.close()
     return dict(row) if row else None
+
+
+def is_username_taken(username: str) -> bool:
+    """Checks if a username is already taken by any user."""
+    if not username:
+        return False
+    conn = get_connection()
+    c = conn.cursor()
+    c.execute("SELECT id FROM users WHERE LOWER(username) = ?", (username.strip().lower(),))
+    row = c.fetchone()
+    conn.close()
+    return row is not None
+
+
+def create_company_admin_user(company_id: str, username: str, password: str, full_name: str = "Company Admin") -> Tuple[bool, str]:
+    """Registers a new administrative user assigned strictly to a specific company."""
+    username = username.strip().lower()
+    if len(username) < 3:
+        return False, "Username must be at least 3 characters long."
+    if len(password) < 6:
+        return False, "Password must be at least 6 characters long."
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM users WHERE LOWER(username) = ?", (username,))
+    if cursor.fetchone():
+        conn.close()
+        return False, f"Username '{username}' is already in use."
+
+    p_hash, salt = hash_password(password)
+    cursor.execute("""
+    INSERT INTO users (username, password_hash, salt, role, full_name, company_id)
+    VALUES (?, ?, ?, 'company_admin', ?, ?)
+    """, (username, p_hash, salt, full_name.strip(), company_id))
+    conn.commit()
+    conn.close()
+    return True, f"Admin account '{username}' successfully created."

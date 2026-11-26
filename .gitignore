@@ -18,6 +18,7 @@ Thumbs.db
 *.log
 .system_generated/
 scratch/
+temp_weightscale/
 
 # Temporary debug scripts and test captures
 debug_*.py
