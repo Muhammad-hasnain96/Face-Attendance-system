@@ -10,9 +10,7 @@ import time
 import io
 
 import csv
-
 import base64
-
 import numpy as np
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException, Response, Request
@@ -66,9 +64,7 @@ from .database import (
     delete_detection_event,
 
     get_unknown_faces,
-
     get_unknown_face_by_id,
-
     delete_unknown_face,
 
     get_cameras,

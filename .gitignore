@@ -19,6 +19,11 @@ Thumbs.db
 .system_generated/
 scratch/
 temp_weightscale/
+branch_structure.json
+temp_auto_push.bat
+temp_interactive_push.bat
+config.bat
+node_modules
 
 # Temporary debug scripts and test captures
 debug_*.py
