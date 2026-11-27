@@ -4518,7 +4518,29 @@ async function loadSettings() {
 
 async function addNewCameraPrompt() {
 
-    const nextNum = document.querySelectorAll('#cameraConfigList > div').length + 1;
+    // Enforce package camera limit
+    const currentCamCount = document.querySelectorAll('#cameraConfigList > div').length;
+    const nextNum = currentCamCount + 1;
+
+    // Get max cameras from current user's company session or currentUser info
+    let maxAllowed = null;
+    if (currentUser && currentUser.max_cameras) {
+        maxAllowed = parseInt(currentUser.max_cameras);
+    } else {
+        // Try fetching from server
+        try {
+            const infoRes = await fetch('/api/cameras');
+            if (infoRes.ok) {
+                const infoData = await infoRes.json();
+                if (infoData.max_cameras) maxAllowed = parseInt(infoData.max_cameras);
+            }
+        } catch (e) {}
+    }
+
+    if (maxAllowed !== null && currentCamCount >= maxAllowed) {
+        showToast(`⚠️ Camera limit reached! Your plan allows maximum ${maxAllowed} camera(s). Upgrade your plan to add more.`, 'error');
+        return;
+    }
 
     const name = prompt(`Enter camera name (e.g. Camera ${nextNum} - Office):`, `Camera ${nextNum}`);
 
@@ -7074,7 +7096,18 @@ function openApproveSubscriptionModal(reqIdOrJson) {
     if (emailEl) emailEl.innerText = currentApprovingRequest.email;
 
     const maxCamsInput = document.getElementById('approveMaxCameras');
-    if (maxCamsInput) maxCamsInput.value = currentApprovingRequest.max_cameras || 4;
+    const packageCameras = currentApprovingRequest.max_cameras || 4;
+    if (maxCamsInput) {
+        maxCamsInput.value = packageCameras;
+        maxCamsInput.max = packageCameras;  // Enforce package limit as max
+        maxCamsInput.setAttribute('title', `Max ${packageCameras} cameras allowed by purchased plan`);
+    }
+    // Show camera limit badge
+    const camBadge = document.getElementById('approveCameraLimitBadge');
+    if (camBadge) {
+        camBadge.textContent = `Plan: ${packageCameras} Cam${packageCameras > 1 ? 's' : ''}`;
+        camBadge.classList.remove('hidden');
+    }
 
     const maxEmpsInput = document.getElementById('approveMaxEmployees');
     if (maxEmpsInput) maxEmpsInput.value = currentApprovingRequest.max_employees || 200;
@@ -7133,6 +7166,13 @@ async function confirmApproveSubscription(event) {
 
     if (!slug || !adminUsername || !adminPassword) {
         showToast('Please fill in slug, username, and password.', 'error');
+        return;
+    }
+
+    // Enforce package camera cap
+    const packageCameraLimit = currentApprovingRequest.max_cameras || 4;
+    if (maxCams > packageCameraLimit) {
+        showToast(`⚠️ Camera limit exceeded! This plan allows only ${packageCameraLimit} camera(s).`, 'error');
         return;
     }
 
