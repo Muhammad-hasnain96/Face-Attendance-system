@@ -2929,11 +2929,11 @@ async function loadDetectionEvents() {
 
             const typeBadge = isFirst
 
-                ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-950/80 text-emerald-300 border border-emerald-800/80"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 mr-1.5"></span>First Check-In</span>`
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1.5"></span>First Check-In</span>`
 
                 : `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-medium bg-orange-50 text-orange-700 border border-orange-200"><span class="w-1.5 h-1.5 rounded-full bg-orange-500 mr-1.5"></span>Re-detection / Passage</span>`;
 
-            const rowClass = ev.is_alert === 1 ? 'bg-rose-950/20 border-l-2 border-rose-500 hover:bg-rose-950/30' : 'hover:bg-slate-800/30';
+            const rowClass = ev.is_alert === 1 ? 'bg-rose-50/70 border-l-2 border-rose-500 hover:bg-rose-100/60' : 'hover:bg-slate-50';
 
             html += `
 
@@ -3614,9 +3614,9 @@ function setPhotoSource(mode) {
 
     if (mode === 'upload') {
 
-        uploadBtn.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium bg-orange-600 text-white transition';
+        uploadBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-orange-600 text-white transition shadow-sm';
 
-        webcamBtn.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-300 hover:text-white transition';
+        webcamBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 border border-slate-200 transition';
 
         uploadSec.classList.remove('hidden');
 
@@ -3626,9 +3626,9 @@ function setPhotoSource(mode) {
 
     } else {
 
-        webcamBtn.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium bg-orange-600 text-white transition';
+        webcamBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-orange-600 text-white transition shadow-sm';
 
-        uploadBtn.className = 'px-2.5 py-0.5 rounded text-[11px] font-medium bg-slate-800 text-slate-300 hover:text-white transition';
+        uploadBtn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900 border border-slate-200 transition';
 
         uploadSec.classList.add('hidden');
 
