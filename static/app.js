@@ -7073,10 +7073,10 @@ function openApproveSubscriptionModal(reqIdOrJson) {
     const emailEl = document.getElementById('approveSubEmail');
     if (emailEl) emailEl.innerText = currentApprovingRequest.email;
 
-    const maxCamsInput = document.getElementById('approveSubMaxCams');
+    const maxCamsInput = document.getElementById('approveMaxCameras');
     if (maxCamsInput) maxCamsInput.value = currentApprovingRequest.max_cameras || 4;
 
-    const maxEmpsInput = document.getElementById('approveSubMaxEmps');
+    const maxEmpsInput = document.getElementById('approveMaxEmployees');
     if (maxEmpsInput) maxEmpsInput.value = currentApprovingRequest.max_employees || 200;
 
     // Auto-generate clean slug
@@ -7088,10 +7088,10 @@ function openApproveSubscriptionModal(reqIdOrJson) {
     const randomSuffix = Math.floor(100 + Math.random() * 900);
     const finalSlug = `${cleanSlug}_${randomSuffix}`;
 
-    const slugInput = document.getElementById('approveSubSlug');
+    const slugInput = document.getElementById('approveSlug');
     if (slugInput) slugInput.value = finalSlug;
 
-    const userInput = document.getElementById('approveSubUsername');
+    const userInput = document.getElementById('approveAdminUsername');
     if (userInput) userInput.value = `${cleanSlug}_admin`;
 
     regenerateRandomPassword();
@@ -7115,7 +7115,7 @@ function regenerateRandomPassword() {
     for (let i = 0; i < 10; i++) {
         pwd += chars.charAt(Math.floor(Math.random() * chars.length));
     }
-    const passInput = document.getElementById('approveSubPassword');
+    const passInput = document.getElementById('approveAdminPassword');
     if (passInput) passInput.value = pwd;
 }
 
@@ -7124,11 +7124,11 @@ async function confirmApproveSubscription(event) {
     if (!currentApprovingRequest) return;
 
     const reqId = currentApprovingRequest.id;
-    const slug = document.getElementById('approveSubSlug')?.value.trim();
-    const adminUsername = document.getElementById('approveSubUsername')?.value.trim();
-    const adminPassword = document.getElementById('approveSubPassword')?.value;
-    const maxCams = parseInt(document.getElementById('approveSubMaxCams')?.value || '4', 10);
-    const maxEmps = parseInt(document.getElementById('approveSubMaxEmps')?.value || '200', 10);
+    const slug = document.getElementById('approveSlug')?.value.trim();
+    const adminUsername = document.getElementById('approveAdminUsername')?.value.trim();
+    const adminPassword = document.getElementById('approveAdminPassword')?.value;
+    const maxCams = parseInt(document.getElementById('approveMaxCameras')?.value || '4', 10);
+    const maxEmps = parseInt(document.getElementById('approveMaxEmployees')?.value || '200', 10);
     const btn = document.getElementById('btnConfirmApproveSub');
 
     if (!slug || !adminUsername || !adminPassword) {
