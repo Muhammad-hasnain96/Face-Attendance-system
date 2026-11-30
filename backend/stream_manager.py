@@ -183,8 +183,8 @@ class CameraStream:
             src = self._get_capture_source()
             # Set low buffer size via OpenCV backend flags
             if isinstance(src, str) and src.startswith("rtsp://"):
-                # Use TCP transport for RTSP to prevent packet drop artifacts
-                os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
+                # Use TCP transport + 5s socket timeout for RTSP to prevent packet drop and 30s hangs
+                os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000"
             
             cap = None
             try:

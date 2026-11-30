@@ -971,6 +971,10 @@ def test_rtsp(data: dict):
 
     src = int(url) if url.isdigit() else url
 
+    if isinstance(src, str) and src.startswith("rtsp://"):
+        import os
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000"
+
     cap = None
 
     try:
