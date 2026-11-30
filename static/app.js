@@ -4529,24 +4529,21 @@ async function loadSettings() {
 
 async function addNewCameraPrompt() {
 
-    // Enforce package camera limit
-    const currentCamCount = document.querySelectorAll('#cameraConfigList > div').length;
-    const nextNum = currentCamCount + 1;
+    // Fetch current cameras and package limit directly from server so it works from any tab
+    let currentCamCount = document.querySelectorAll('#cameraConfigList > div').length;
+    let maxAllowed = (currentUser && currentUser.max_cameras) ? parseInt(currentUser.max_cameras) : null;
 
-    // Get max cameras from current user's company session or currentUser info
-    let maxAllowed = null;
-    if (currentUser && currentUser.max_cameras) {
-        maxAllowed = parseInt(currentUser.max_cameras);
-    } else {
-        // Try fetching from server
-        try {
-            const infoRes = await fetch('/api/cameras');
-            if (infoRes.ok) {
-                const infoData = await infoRes.json();
-                if (infoData.max_cameras) maxAllowed = parseInt(infoData.max_cameras);
-            }
-        } catch (e) {}
-    }
+    try {
+        const infoRes = await fetch('/api/cameras');
+        if (infoRes.ok) {
+            const infoData = await infoRes.json();
+            const list = Array.isArray(infoData) ? infoData : (infoData.cameras || []);
+            if (Array.isArray(list)) currentCamCount = list.length;
+            if (infoData.max_cameras) maxAllowed = parseInt(infoData.max_cameras);
+        }
+    } catch (e) {}
+
+    const nextNum = currentCamCount + 1;
 
     if (maxAllowed !== null && currentCamCount >= maxAllowed) {
         showToast(`⚠️ Camera limit reached! Your plan allows maximum ${maxAllowed} camera(s). Upgrade your plan to add more.`, 'error');
