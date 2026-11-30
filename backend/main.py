@@ -257,6 +257,10 @@ async def auth_middleware(request: Request, call_next):
 
         "/api/auth/me",
 
+        "/api/auth/forgot-password",
+
+        "/api/auth/reset-password",
+
         "/api/public",
 
         "/api/health",
@@ -640,6 +644,56 @@ def change_password_endpoint(data: dict, request: Request, response: Response):
 
 
     response.delete_cookie(key="access_token", path="/")
+
+    return {"success": True, "message": msg}
+
+
+@app.post("/api/auth/forgot-password")
+def forgot_password_endpoint(data: dict):
+    """Public endpoint: Sends a 6-digit password reset code to the company's registered email."""
+    from backend.auth import find_user_for_password_reset, create_password_reset_code
+    from backend.email_service import send_password_reset_email
+
+    identifier = str(data.get("identifier", "")).strip()
+    if not identifier:
+        raise HTTPException(status_code=400, detail="Please enter your username or registered company email.")
+
+    user, target_email = find_user_for_password_reset(identifier)
+    if not user:
+        raise HTTPException(status_code=404, detail="No registered account found with that username or email.")
+    if not target_email or "@" not in target_email:
+        raise HTTPException(status_code=400, detail="No recovery email is linked to this account. Please contact your Super Admin.")
+
+    otp_code = create_password_reset_code(user["id"], user["username"], target_email)
+    sent, msg = send_password_reset_email(target_email, user["username"], otp_code)
+    if not sent:
+        raise HTTPException(status_code=503, detail=msg)
+
+    # Mask email for privacy in UI feedback (e.g. jo***@company.com)
+    local_part, domain_part = target_email.split("@", 1)
+    masked = (local_part[:2] + "***@" + domain_part) if len(local_part) > 2 else ("***@" + domain_part)
+    return {
+        "success": True,
+        "message": f"6-digit verification code sent to {masked}. Check your inbox/spam folder.",
+        "masked_email": masked,
+    }
+
+
+@app.post("/api/auth/reset-password")
+def reset_password_endpoint(data: dict):
+    """Public endpoint: Verifies 6-digit OTP code and updates password."""
+    from backend.auth import verify_and_reset_password
+
+    identifier = str(data.get("identifier", "")).strip()
+    code = str(data.get("code", "")).strip()
+    new_password = str(data.get("new_password", ""))
+
+    if not identifier or not code or not new_password:
+        raise HTTPException(status_code=400, detail="Username/email, verification code, and new password are required.")
+
+    ok, msg = verify_and_reset_password(identifier, code, new_password)
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
 
     return {"success": True, "message": msg}
 
@@ -2268,9 +2322,29 @@ def approve_subscription_endpoint(req_id: int, data: dict, request: Request):
         admin_username=admin_username
     )
 
+    # 4. Automatically send credentials email to requester
+    from backend.email_service import send_credentials_email
+    origin = request.headers.get("origin") or str(request.base_url).rstrip("/")
+    portal_url = origin.rstrip("/")
+    requester_email = (req.get("email") or "").strip()
+    email_sent, email_msg = send_credentials_email(
+        to_email=requester_email,
+        company_name=company_name,
+        slug=slug,
+        username=admin_username,
+        password=admin_password,
+        plan_name=plan_name,
+        max_cameras=max_cameras,
+        max_employees=max_employees,
+        portal_url=portal_url,
+    )
+
     return {
         "success": True,
         "message": f"Company '{company_name}' provisioned and admin user created!",
+        "email_sent": email_sent,
+        "email_message": email_msg,
+        "recipient_email": requester_email,
         "company": new_company,
         "credentials": {
             "company_id": cid,
@@ -2280,9 +2354,73 @@ def approve_subscription_endpoint(req_id: int, data: dict, request: Request):
             "plan": plan_name,
             "max_cameras": max_cameras,
             "max_employees": max_employees,
-            "dashboard_url": "http://localhost:8000"
+            "dashboard_url": portal_url
         }
     }
+
+
+@app.get("/api/super/smtp")
+def get_super_smtp_config(request: Request):
+    """Super Admin: Returns current SMTP configuration (password masked)."""
+    session = _get_session_from_request(request)
+    if not session or session.get("role") not in ["super_admin", "admin"]:
+        raise HTTPException(status_code=403, detail="Super Admin privileges required.")
+    from backend.email_service import get_smtp_config
+    cfg = get_smtp_config()
+    return {
+        "success": True,
+        "host": cfg["host"],
+        "port": cfg["port"],
+        "user": cfg["user"],
+        "sender": cfg["sender"],
+        "has_password": bool(cfg["password"]),
+        "configured": cfg["configured"],
+    }
+
+
+@app.post("/api/super/smtp")
+def save_super_smtp_config(data: dict, request: Request):
+    """Super Admin: Saves SMTP email configuration in system settings."""
+    session = _get_session_from_request(request)
+    if not session or session.get("role") not in ["super_admin", "admin"]:
+        raise HTTPException(status_code=403, detail="Super Admin privileges required.")
+
+    for key, field in [
+        ("smtp_host", "host"),
+        ("smtp_port", "port"),
+        ("smtp_user", "user"),
+        ("smtp_from", "sender"),
+    ]:
+        if field in data:
+            update_setting(key, str(data.get(field, "")).strip(), company_id="default-company")
+
+    if data.get("password"):
+        update_setting("smtp_pass", str(data["password"]).strip(), company_id="default-company")
+
+    return {"success": True, "message": "SMTP email settings saved successfully!"}
+
+
+@app.post("/api/super/smtp/test")
+def test_super_smtp_config(data: dict, request: Request):
+    """Super Admin: Sends a test email to verify SMTP delivery."""
+    session = _get_session_from_request(request)
+    if not session or session.get("role") not in ["super_admin", "admin"]:
+        raise HTTPException(status_code=403, detail="Super Admin privileges required.")
+
+    to_email = str(data.get("to_email", "")).strip()
+    if not to_email or "@" not in to_email:
+        raise HTTPException(status_code=400, detail="Please enter a valid recipient email for the test.")
+
+    from backend.email_service import send_email
+    ok, msg = send_email(
+        to_email=to_email,
+        subject="VisionAttend AI — SMTP Test Email",
+        html_body="<div style='font-family:sans-serif;padding:20px;'><h3>SMTP Configured Successfully!</h3><p>Your VisionAttend AI server can now automatically email tenant credentials and password reset codes.</p></div>",
+        text_body="SMTP Configured Successfully! Your VisionAttend AI server can now send emails.",
+    )
+    if not ok:
+        raise HTTPException(status_code=400, detail=msg)
+    return {"success": True, "message": msg}
 
 
 @app.post("/api/super/subscriptions/{req_id}/reject")

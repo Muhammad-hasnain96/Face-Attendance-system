@@ -55,6 +55,20 @@ def init_auth_tables():
     )
     """)
 
+    cursor.execute("""
+    CREATE TABLE IF NOT EXISTS password_reset_codes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        email TEXT NOT NULL,
+        code TEXT NOT NULL,
+        used INTEGER DEFAULT 0,
+        expires_at TIMESTAMP NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )
+    """)
+
     # Migrations for existing databases
     try:
         cursor.execute("ALTER TABLE users ADD COLUMN employee_id TEXT DEFAULT NULL")
@@ -433,3 +447,106 @@ def create_company_admin_user(company_id: str, username: str, password: str, ful
     conn.commit()
     conn.close()
     return True, f"Admin account '{username}' successfully created."
+
+
+def find_user_for_password_reset(identifier: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Finds a user by username or registered company contact_email. Returns (user_dict, target_email)."""
+    ident = (identifier or "").strip().lower()
+    if not ident:
+        return None, ""
+
+    conn = get_connection()
+    cursor = conn.cursor()
+
+    # 1. Try matching by exact username
+    cursor.execute("""
+        SELECT u.id, u.username, u.role, u.company_id, c.contact_email
+        FROM users u
+        LEFT JOIN companies c ON u.company_id = c.id
+        WHERE LOWER(u.username) = ?
+        LIMIT 1
+    """, (ident,))
+    row = cursor.fetchone()
+
+    # 2. If not found and looks like an email, match by company contact_email (prioritizing company_admin/admin)
+    if not row and "@" in ident:
+        cursor.execute("""
+            SELECT u.id, u.username, u.role, u.company_id, c.contact_email
+            FROM users u
+            INNER JOIN companies c ON u.company_id = c.id
+            WHERE LOWER(c.contact_email) = ?
+            ORDER BY CASE WHEN u.role IN ('company_admin', 'admin') THEN 0 ELSE 1 END, u.id ASC
+            LIMIT 1
+        """, (ident,))
+        row = cursor.fetchone()
+
+    conn.close()
+    if not row:
+        return None, ""
+
+    user_dict = dict(row)
+    target_email = (user_dict.get("contact_email") or "").strip()
+    if not target_email and "@" in ident:
+        target_email = ident
+    return user_dict, target_email
+
+
+def create_password_reset_code(user_id: int, username: str, email: str) -> str:
+    """Generates a 6-digit OTP code valid for 15 minutes and invalidates older codes for this user."""
+    code = f"{secrets.randbelow(900000) + 100000}"
+    expires_at = (get_pkt_now() + timedelta(minutes=15)).strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("UPDATE password_reset_codes SET used = 1 WHERE user_id = ? AND used = 0", (user_id,))
+    cursor.execute("""
+        INSERT INTO password_reset_codes (user_id, username, email, code, used, expires_at)
+        VALUES (?, ?, ?, ?, 0, ?)
+    """, (user_id, username, email, code, expires_at))
+    conn.commit()
+    conn.close()
+    return code
+
+
+def verify_and_reset_password(identifier: str, code: str, new_password: str) -> Tuple[bool, str]:
+    """Verifies OTP code and resets the user's password."""
+    code = (code or "").strip()
+    if not code or len(code) != 6:
+        return False, "Please enter a valid 6-digit verification code."
+    if not new_password or len(new_password) < 6:
+        return False, "New password must be at least 6 characters long."
+
+    user, _ = find_user_for_password_reset(identifier)
+    if not user:
+        return False, "Account not found."
+
+    now_str = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    cursor.execute("""
+        SELECT id, expires_at
+        FROM password_reset_codes
+        WHERE user_id = ? AND code = ? AND used = 0
+        ORDER BY id DESC
+        LIMIT 1
+    """, (user["id"], code))
+    row = cursor.fetchone()
+
+    if not row:
+        conn.close()
+        return False, "Invalid or already used verification code."
+
+    if row["expires_at"] < now_str:
+        cursor.execute("UPDATE password_reset_codes SET used = 1 WHERE id = ?", (row["id"],))
+        conn.commit()
+        conn.close()
+        return False, "Verification code has expired. Please request a new code."
+
+    new_hash, new_salt = hash_password(new_password)
+    cursor.execute("UPDATE users SET password_hash = ?, salt = ? WHERE id = ?", (new_hash, new_salt, user["id"]))
+    cursor.execute("UPDATE password_reset_codes SET used = 1 WHERE id = ?", (row["id"],))
+    cursor.execute("DELETE FROM user_sessions WHERE user_id = ?", (user["id"],))
+    conn.commit()
+    conn.close()
+
+    return True, f"Password reset successful for '{user['username']}'! You can now sign in with your new password."

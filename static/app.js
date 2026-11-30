@@ -4323,6 +4323,17 @@ async function deleteFaceSample(faceId) {
 
 async function loadSettings() {
 
+    // Load Super Admin SMTP configuration if super_admin/admin
+    const smtpCard = document.getElementById('superSmtpSettingsCard');
+    if (smtpCard) {
+        if (currentUser && (currentUser.role === 'super_admin' || currentUser.role === 'admin')) {
+            smtpCard.classList.remove('hidden');
+            loadSmtpConfig();
+        } else {
+            smtpCard.classList.add('hidden');
+        }
+    }
+
     try {
 
         const resSys = await fetch('/api/settings');
@@ -7198,7 +7209,11 @@ async function confirmApproveSubscription(event) {
 
         const data = await res.json();
         if (res.ok && data.success) {
-            showToast('Company tenant and admin credentials created!', 'success');
+            if (data.email_sent) {
+                showToast(`Tenant created & credentials emailed to ${data.recipient_email}!`, 'success');
+            } else {
+                showToast(`Tenant created! (Email not sent: ${data.email_message || 'SMTP not configured'})`, 'info');
+            }
 
             // Format copyable credentials
             const loginUrl = window.location.origin;
@@ -7216,12 +7231,16 @@ Plan: ${currentApprovingRequest.plan_name} (${currentApprovingRequest.billing_cy
 Max Cameras: ${maxCams}
 Max Staff Limit: ${maxEmps}
 Contact: ${currentApprovingRequest.contact_name} (${currentApprovingRequest.email})
+Email Status: ${data.email_sent ? 'Sent to ' + data.recipient_email : 'Not sent (' + (data.email_message || 'SMTP not configured') + ')'}
 ==============================================`;
 
             window._lastProvisionedCreds = credsText;
 
             const credsBox = document.getElementById('readyCredentialsText');
             if (credsBox) {
+                const emailStatusHtml = data.email_sent
+                    ? `<div class="mt-2 px-2.5 py-1.5 rounded-lg bg-emerald-950/70 border border-emerald-700/60 text-emerald-300 text-[11px]"><i class="fa-solid fa-envelope-circle-check mr-1"></i> Credentials automatically emailed to <strong>${escapeHtml(data.recipient_email)}</strong></div>`
+                    : `<div class="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-950/70 border border-amber-700/60 text-amber-300 text-[11px]"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Auto-email skipped: ${escapeHtml(data.email_message || 'Configure SMTP in Settings')}</div>`;
                 credsBox.innerHTML = `
                     <div class="text-orange-400 font-bold mb-1">Company: ${escapeHtml(currentApprovingRequest.company_name)}</div>
                     <div><strong>Portal URL:</strong> <a href="${loginUrl}" target="_blank" class="text-sky-400 underline">${loginUrl}</a></div>
@@ -7229,6 +7248,7 @@ Contact: ${currentApprovingRequest.contact_name} (${currentApprovingRequest.emai
                     <div><strong>Password:</strong> <span class="text-amber-400">${escapeHtml(adminPassword)}</span></div>
                     <div><strong>Tenant Slug:</strong> ${escapeHtml(slug)}</div>
                     <div><strong>Capacity:</strong> ${maxCams} Cameras • ${maxEmps} Staff Limit</div>
+                    ${emailStatusHtml}
                 `;
             }
 
@@ -7289,6 +7309,7 @@ async function rejectSubscription(reqId) {
 // ==============================================================
 
 function openLoginModal() {
+    showLoginView();
     const modal = document.getElementById('loginModal');
     if (modal) {
         modal.classList.remove('hidden');
@@ -7296,6 +7317,208 @@ function openLoginModal() {
         setTimeout(() => {
             document.getElementById('loginUsername')?.focus();
         }, 100);
+    }
+}
+
+function showLoginView() {
+    document.getElementById('loginViewSection')?.classList.remove('hidden');
+    document.getElementById('forgotPasswordSection')?.classList.add('hidden');
+    document.getElementById('loginError')?.classList.add('hidden');
+}
+
+function showForgotPasswordView() {
+    document.getElementById('loginViewSection')?.classList.add('hidden');
+    document.getElementById('forgotPasswordSection')?.classList.remove('hidden');
+    document.getElementById('forgotRequestForm')?.classList.remove('hidden');
+    document.getElementById('forgotResetForm')?.classList.add('hidden');
+    const alertBox = document.getElementById('forgotAlertBox');
+    if (alertBox) alertBox.classList.add('hidden');
+    setTimeout(() => document.getElementById('forgotIdentifier')?.focus(), 100);
+}
+
+let _forgotResetIdentifier = '';
+
+async function handleForgotPasswordRequest(event) {
+    if (event) event.preventDefault();
+    const identifier = document.getElementById('forgotIdentifier')?.value.trim();
+    const alertBox = document.getElementById('forgotAlertBox');
+    const btn = document.getElementById('forgotSendBtn');
+    if (!identifier) return;
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> <span>Sending Code...</span>';
+    }
+    if (alertBox) alertBox.classList.add('hidden');
+
+    try {
+        const res = await fetch('/api/auth/forgot-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ identifier })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            _forgotResetIdentifier = identifier;
+            if (alertBox) {
+                alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-emerald-50 border border-emerald-200 text-emerald-700';
+                alertBox.innerText = data.message;
+                alertBox.classList.remove('hidden');
+            }
+            document.getElementById('forgotRequestForm')?.classList.add('hidden');
+            document.getElementById('forgotResetForm')?.classList.remove('hidden');
+            setTimeout(() => document.getElementById('resetOtpCode')?.focus(), 100);
+        } else {
+            if (alertBox) {
+                alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-rose-50 border border-rose-200 text-rose-700';
+                alertBox.innerText = data.detail || 'Could not send reset code.';
+                alertBox.classList.remove('hidden');
+            }
+        }
+    } catch (e) {
+        if (alertBox) {
+            alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-rose-50 border border-rose-200 text-rose-700';
+            alertBox.innerText = 'Network error: ' + e.message;
+            alertBox.classList.remove('hidden');
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> <span>Send Verification Code</span>';
+        }
+    }
+}
+
+async function handleResetPasswordSubmit(event) {
+    if (event) event.preventDefault();
+    const code = document.getElementById('resetOtpCode')?.value.trim();
+    const newPassword = document.getElementById('resetNewPassword')?.value;
+    const confirmPassword = document.getElementById('resetConfirmPassword')?.value;
+    const alertBox = document.getElementById('forgotAlertBox');
+    const btn = document.getElementById('forgotResetBtn');
+
+    if (newPassword !== confirmPassword) {
+        if (alertBox) {
+            alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-rose-50 border border-rose-200 text-rose-700';
+            alertBox.innerText = 'Passwords do not match.';
+            alertBox.classList.remove('hidden');
+        }
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> <span>Updating Password...</span>';
+    }
+
+    try {
+        const res = await fetch('/api/auth/reset-password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                identifier: _forgotResetIdentifier || document.getElementById('forgotIdentifier')?.value.trim(),
+                code,
+                new_password: newPassword
+            })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showToast(data.message || 'Password updated! Please sign in.', 'success');
+            document.getElementById('forgotResetForm')?.reset();
+            document.getElementById('forgotRequestForm')?.reset();
+            showLoginView();
+        } else {
+            if (alertBox) {
+                alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-rose-50 border border-rose-200 text-rose-700';
+                alertBox.innerText = data.detail || 'Invalid or expired code.';
+                alertBox.classList.remove('hidden');
+            }
+        }
+    } catch (e) {
+        if (alertBox) {
+            alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-rose-50 border border-rose-200 text-rose-700';
+            alertBox.innerText = 'Network error: ' + e.message;
+            alertBox.classList.remove('hidden');
+        }
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-check-double"></i> <span>Reset Password</span>';
+        }
+    }
+}
+
+async function loadSmtpConfig() {
+    try {
+        const res = await fetch('/api/super/smtp');
+        if (!res.ok) return;
+        const data = await res.json();
+        if (document.getElementById('cfgSmtpHost')) document.getElementById('cfgSmtpHost').value = data.host || '';
+        if (document.getElementById('cfgSmtpPort')) document.getElementById('cfgSmtpPort').value = data.port || '587';
+        if (document.getElementById('cfgSmtpUser')) document.getElementById('cfgSmtpUser').value = data.user || '';
+        if (document.getElementById('cfgSmtpFrom')) document.getElementById('cfgSmtpFrom').value = data.sender || '';
+        const badge = document.getElementById('smtpStatusBadge');
+        if (badge) {
+            if (data.configured) {
+                badge.innerText = 'SMTP Active';
+                badge.className = 'px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200';
+            } else {
+                badge.innerText = 'Not Configured';
+                badge.className = 'px-2.5 py-1 rounded-full text-[10px] font-mono font-bold bg-slate-100 text-slate-600 border border-slate-200';
+            }
+        }
+    } catch (e) {}
+}
+
+async function saveSmtpConfig(event) {
+    if (event) event.preventDefault();
+    const payload = {
+        host: document.getElementById('cfgSmtpHost')?.value.trim() || '',
+        port: document.getElementById('cfgSmtpPort')?.value.trim() || '587',
+        user: document.getElementById('cfgSmtpUser')?.value.trim() || '',
+        password: document.getElementById('cfgSmtpPass')?.value || '',
+        sender: document.getElementById('cfgSmtpFrom')?.value.trim() || ''
+    };
+    try {
+        const res = await fetch('/api/super/smtp', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showToast(data.message || 'SMTP settings saved!', 'success');
+            if (document.getElementById('cfgSmtpPass')) document.getElementById('cfgSmtpPass').value = '';
+            loadSmtpConfig();
+        } else {
+            showToast(data.detail || 'Failed to save SMTP settings.', 'error');
+        }
+    } catch (e) {
+        showToast('Error saving SMTP settings: ' + e.message, 'error');
+    }
+}
+
+async function testSmtpConfig() {
+    const to_email = document.getElementById('cfgSmtpTestEmail')?.value.trim();
+    if (!to_email) {
+        showToast('Enter a test recipient email first.', 'error');
+        return;
+    }
+    showToast('Sending test email...', 'info');
+    try {
+        const res = await fetch('/api/super/smtp/test', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ to_email })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showToast(data.message || 'Test email sent!', 'success');
+        } else {
+            showToast(data.detail || 'Test email failed.', 'error');
+        }
+    } catch (e) {
+        showToast('Error: ' + e.message, 'error');
     }
 }
 
