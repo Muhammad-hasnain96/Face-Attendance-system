@@ -7309,7 +7309,7 @@ async function rejectSubscription(reqId) {
 // ==============================================================
 
 function openLoginModal() {
-    showLoginView();
+    showLoginFormView();
     const modal = document.getElementById('loginModal');
     if (modal) {
         modal.classList.remove('hidden');
@@ -7320,7 +7320,7 @@ function openLoginModal() {
     }
 }
 
-function showLoginView() {
+function showLoginFormView() {
     document.getElementById('loginViewSection')?.classList.remove('hidden');
     document.getElementById('forgotPasswordSection')?.classList.add('hidden');
     document.getElementById('loginError')?.classList.add('hidden');
@@ -7426,7 +7426,7 @@ async function handleResetPasswordSubmit(event) {
             showToast(data.message || 'Password updated! Please sign in.', 'success');
             document.getElementById('forgotResetForm')?.reset();
             document.getElementById('forgotRequestForm')?.reset();
-            showLoginView();
+            showLoginFormView();
         } else {
             if (alertBox) {
                 alertBox.className = 'p-3 rounded-xl text-xs mb-4 bg-rose-50 border border-rose-200 text-rose-700';
