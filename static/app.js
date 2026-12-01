@@ -5240,7 +5240,7 @@ function applyTheme(theme) {
 
         if (icon) {
 
-            icon.className = isDark ? 'fa-solid fa-moon text-orange-400' : 'fa-solid fa-sun text-amber-500';
+            icon.className = isDark ? 'fa-solid fa-sun text-amber-400' : 'fa-solid fa-moon text-slate-600';
 
         }
 
