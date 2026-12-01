@@ -277,6 +277,18 @@ function updateUserProfileUI(user) {
 
     if (nameEl) nameEl.innerText = displayName;
 
+    // Populate Sidebar Footer Company / Username
+    const sbInitial = document.getElementById('sidebarUserInitial');
+    const sbCompany = document.getElementById('sidebarUserCompany');
+    const sbUser = document.getElementById('sidebarUserName');
+    if (sbInitial) sbInitial.innerText = displayName.charAt(0).toUpperCase();
+    if (sbCompany) {
+        sbCompany.innerText = user.company_name || (user.role === 'super_admin' || user.role === 'admin' ? 'DigitalSofts Platform' : displayName);
+    }
+    if (sbUser) {
+        sbUser.innerText = `@${user.username || 'user'}`;
+    }
+
     if (roleEl) {
 
         if (user.role === 'super_admin' || user.role === 'admin') {
@@ -6102,6 +6114,84 @@ function renderShiftsFleet(shifts) {
     const countText = document.getElementById('shiftsActiveCountText');
     if (countText) {
         countText.innerText = `${activeCount} Shifts Active (24/7 Operations)`;
+    }
+
+    syncPresetCardsState(shifts);
+}
+
+function syncPresetCardsState(shifts) {
+    const enabledIds = new Set((shifts || []).filter(s => s.is_enabled).map(s => s.id));
+    const is1Shift = enabledIds.has('shift_general') && !enabledIds.has('shift_morning') && !enabledIds.has('shift_evening') && !enabledIds.has('shift_night');
+    const is2Shift = enabledIds.has('shift_morning') && enabledIds.has('shift_evening') && !enabledIds.has('shift_night');
+    const is3Shift = enabledIds.has('shift_morning') && enabledIds.has('shift_evening') && enabledIds.has('shift_night');
+
+    const states = {
+        '1shift': { active: is1Shift, border: 'border-orange-500 ring-2 ring-orange-500/15', badge: 'text-orange-600' },
+        '2shift': { active: is2Shift, border: 'border-emerald-500 ring-2 ring-emerald-500/15', badge: 'text-emerald-600' },
+        '3shift': { active: is3Shift, border: 'border-indigo-500 ring-2 ring-indigo-500/15', badge: 'text-indigo-600' }
+    };
+
+    Object.entries(states).forEach(([key, cfg]) => {
+        const card = document.getElementById(`presetCard-${key}`);
+        const toggle = document.getElementById(`presetToggle-${key}`);
+        const badge = document.getElementById(`presetBadge-${key}`);
+        if (toggle) toggle.checked = cfg.active;
+        if (badge) {
+            badge.innerText = cfg.active ? '● ON (Active)' : '○ OFF';
+            badge.className = `text-[10px] font-mono font-bold ${cfg.active ? cfg.badge : 'text-slate-400'}`;
+        }
+        if (card) {
+            card.className = `p-3.5 rounded-xl border-2 bg-white hover:shadow-md transition-all flex flex-col justify-between gap-3 ${cfg.active ? cfg.border : 'border-slate-200'}`;
+        }
+    });
+}
+
+async function toggleShiftPreset(preset, isEnabled) {
+    if (isEnabled) {
+        await applyShiftPreset(preset);
+        return;
+    }
+    // Turn OFF the shifts belonging to this preset
+    try {
+        const res = await fetch('/api/shifts');
+        const shifts = await res.json();
+        const targetIds = preset === '1shift'
+            ? ['shift_general']
+            : (preset === '2shift' ? ['shift_morning', 'shift_evening'] : ['shift_morning', 'shift_evening', 'shift_night']);
+
+        for (const s of shifts) {
+            if (targetIds.includes(s.id) && s.is_enabled) {
+                await fetch(`/api/shifts/${s.id}/toggle`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ is_enabled: false })
+                });
+            }
+        }
+        showToast('Operating mode turned OFF.', 'info');
+        loadShiftsFleet();
+    } catch (e) {
+        showToast('Error updating operating mode.', 'error');
+    }
+}
+
+async function editShiftPreset(preset) {
+    let shifts = (typeof allShiftsCache !== 'undefined' && Array.isArray(allShiftsCache) && allShiftsCache.length) ? allShiftsCache : [];
+    if (!shifts.length) {
+        try {
+            const res = await fetch('/api/shifts');
+            shifts = await res.json();
+        } catch (e) {}
+    }
+    const targetOrder = preset === '1shift'
+        ? ['shift_general']
+        : (preset === '2shift' ? ['shift_morning', 'shift_evening'] : ['shift_night', 'shift_morning', 'shift_evening']);
+
+    let found = shifts.find(s => targetOrder.includes(s.id)) || shifts[0];
+    if (found && typeof editShiftById === 'function') {
+        editShiftById(found.id);
+    } else if (typeof openShiftEditModal === 'function') {
+        openShiftEditModal();
     }
 }
 
