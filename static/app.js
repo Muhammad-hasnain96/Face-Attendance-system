@@ -6029,65 +6029,65 @@ function renderShiftsFleet(shifts) {
         const color = s.color_code || 'orange';
 
         const colorClasses = {
-            emerald: { border: 'border-emerald-500/30', bg: 'bg-emerald-500/10', text: 'text-emerald-400', badge: 'bg-emerald-500/20 text-emerald-300' },
-            amber: { border: 'border-amber-500/30', bg: 'bg-amber-500/10', text: 'text-amber-400', badge: 'bg-amber-500/20 text-amber-300' },
-            indigo: { border: 'border-indigo-500/30', bg: 'bg-indigo-500/10', text: 'text-indigo-400', badge: 'bg-indigo-500/20 text-indigo-300' },
-            orange: { border: 'border-orange-500/30', bg: 'bg-orange-500/10', text: 'text-orange-400', badge: 'bg-orange-500/20 text-orange-300' },
-            rose: { border: 'border-rose-500/30', bg: 'bg-rose-500/10', text: 'text-rose-400', badge: 'bg-rose-500/20 text-rose-300' }
-        }[color] || { border: 'border-slate-800', bg: 'bg-slate-900', text: 'text-orange-400', badge: 'bg-slate-800 text-slate-300' };
+            emerald: { border: 'border-emerald-300 hover:border-emerald-500', dot: 'bg-emerald-500', badge: 'bg-emerald-50 text-emerald-700 border border-emerald-200' },
+            amber: { border: 'border-amber-300 hover:border-amber-500', dot: 'bg-amber-500', badge: 'bg-amber-50 text-amber-700 border border-amber-200' },
+            indigo: { border: 'border-indigo-300 hover:border-indigo-500', dot: 'bg-indigo-500', badge: 'bg-indigo-50 text-indigo-700 border border-indigo-200' },
+            orange: { border: 'border-orange-300 hover:border-orange-500', dot: 'bg-orange-500', badge: 'bg-orange-50 text-orange-700 border border-orange-200' },
+            rose: { border: 'border-rose-300 hover:border-rose-500', dot: 'bg-rose-500', badge: 'bg-rose-50 text-rose-700 border border-rose-200' }
+        }[color] || { border: 'border-orange-300 hover:border-orange-500', dot: 'bg-orange-500', badge: 'bg-orange-50 text-orange-700 border border-orange-200' };
 
         html += `
-        <div class="rounded-2xl border ${s.is_enabled ? colorClasses.border : 'border-slate-800/80 opacity-60'} ${s.is_enabled ? 'bg-slate-900/90' : 'bg-slate-950/40'} p-4 shadow-sm transition-all hover:shadow-md flex flex-col justify-between space-y-3">
+        <div class="rounded-2xl border-2 ${s.is_enabled ? `${colorClasses.border} bg-white shadow-sm` : 'border-slate-200 bg-slate-50/80 opacity-70'} p-4 transition-all hover:shadow-md flex flex-col justify-between space-y-3.5">
             <div>
-                <div class="flex items-start justify-between gap-2 mb-2">
+                <div class="flex items-start justify-between gap-2 mb-2.5">
                     <div class="flex items-center space-x-2">
-                        <span class="w-2.5 h-2.5 rounded-full ${s.is_enabled ? (isNight ? 'bg-indigo-500' : 'bg-emerald-500') : 'bg-slate-600'}"></span>
-                        <h5 class="font-bold text-sm text-white leading-tight">${s.name}</h5>
+                        <span class="w-2.5 h-2.5 rounded-full ${s.is_enabled ? (isNight ? 'bg-indigo-500' : colorClasses.dot) : 'bg-slate-400'}"></span>
+                        <h5 class="font-extrabold text-sm text-slate-900 leading-tight">${s.name}</h5>
                     </div>
                     <label class="relative inline-flex items-center cursor-pointer shrink-0">
                         <input type="checkbox" onchange="toggleShiftActive('${s.id}', this.checked)" ${s.is_enabled ? 'checked' : ''} class="sr-only peer">
-                        <div class="w-8 h-4 bg-slate-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-orange-600"></div>
+                        <div class="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:shadow-sm after:transition-all peer-checked:bg-orange-600"></div>
                     </label>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-1.5 mb-3">
-                    <span class="px-2 py-0.5 rounded text-xs font-mono font-bold ${colorClasses.badge}">
+                <div class="flex flex-wrap items-center gap-1.5 mb-3.5">
+                    <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold ${colorClasses.badge}">
                         <i class="fa-regular fa-clock mr-1"></i>${s.start_time} - ${s.end_time}
                     </span>
                     ${isNight ? `
-                        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 flex items-center space-x-1">
+                        <span class="px-2 py-1 rounded-lg text-[10px] font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 flex items-center space-x-1">
                             <i class="fa-solid fa-moon text-[9px]"></i>
                             <span>Cross-Midnight</span>
                         </span>
                     ` : ''}
                 </div>
 
-                <div class="space-y-1 text-[11px] text-slate-400 font-mono">
+                <div class="space-y-1.5 text-xs bg-slate-50 rounded-xl p-2.5 border border-slate-100">
                     <div class="flex justify-between">
-                        <span>Grace Buffer:</span>
-                        <span class="text-slate-200 font-semibold">${s.grace_minutes} mins</span>
+                        <span class="text-slate-500 font-medium">Grace Buffer:</span>
+                        <span class="text-slate-900 font-mono font-bold">${s.grace_minutes} mins</span>
                     </div>
                     <div class="flex justify-between">
-                        <span>Expected Shift:</span>
-                        <span class="text-slate-200 font-semibold">${s.full_day_hours} hrs (Half: ${s.half_day_hours}h)</span>
+                        <span class="text-slate-500 font-medium">Expected Shift:</span>
+                        <span class="text-slate-900 font-mono font-bold">${s.full_day_hours} hrs (Half: ${s.half_day_hours}h)</span>
                     </div>
                     <div class="flex justify-between">
-                        <span>Short Leave Trigger:</span>
-                        <span class="text-slate-200 font-semibold">${s.short_leave_minutes} mins</span>
+                        <span class="text-slate-500 font-medium">Short Leave Trigger:</span>
+                        <span class="text-slate-900 font-mono font-bold">${s.short_leave_minutes} mins</span>
                     </div>
                 </div>
             </div>
 
-            <div class="pt-2 border-t border-slate-800/80 flex items-center justify-between">
-                <span class="text-[10px] font-mono ${s.is_enabled ? 'text-emerald-400' : 'text-slate-500'} font-semibold">
+            <div class="pt-2.5 border-t border-slate-100 flex items-center justify-between">
+                <span class="text-[11px] font-mono ${s.is_enabled ? 'text-emerald-600' : 'text-slate-400'} font-bold">
                     ${s.is_enabled ? '● Active in Roster' : '○ Disabled'}
                 </span>
                 <div class="flex items-center space-x-1.5">
-                    <button type="button" onclick="editShiftById('${s.id}')" class="p-1.5 text-xs text-slate-400 hover:text-white rounded bg-slate-800 hover:bg-slate-700 transition" title="Edit Shift">
+                    <button type="button" onclick="editShiftById('${s.id}')" class="px-2.5 py-1.5 text-xs text-slate-600 hover:text-orange-600 rounded-lg bg-slate-100 hover:bg-orange-50 border border-slate-200 hover:border-orange-200 transition font-medium" title="Edit Shift">
                         <i class="fa-solid fa-pen-to-square"></i>
                     </button>
                     ${s.id.startsWith('shift_') && !['shift_morning', 'shift_evening', 'shift_night', 'shift_general'].includes(s.id) ? `
-                        <button type="button" onclick="deleteShiftConfig('${s.id}')" class="p-1.5 text-xs text-rose-400 hover:text-rose-300 rounded bg-rose-500/10 hover:bg-rose-500/20 transition" title="Delete Shift">
+                        <button type="button" onclick="deleteShiftConfig('${s.id}')" class="px-2.5 py-1.5 text-xs text-rose-600 hover:text-rose-700 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 transition font-medium" title="Delete Shift">
                             <i class="fa-regular fa-trash-can"></i>
                         </button>
                     ` : ''}

@@ -355,10 +355,11 @@ def add_employee(name: str, employee_id: str, department: str = "General", photo
         """, (name, department, photo_path, emb_blob, shift_val, existing["id"]))
         emp_db_id = existing["id"]
     else:
+        pkt_now_str = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute("""
-        INSERT INTO employees (name, employee_id, department, photo_path, embedding, company_id, assigned_shift_id, is_synced)
-        VALUES (?, ?, ?, ?, ?, ?, ?, 0)
-        """, (name, employee_id, department, photo_path, emb_blob, company_id, shift_val))
+        INSERT INTO employees (name, employee_id, department, photo_path, embedding, company_id, assigned_shift_id, is_synced, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)
+        """, (name, employee_id, department, photo_path, emb_blob, company_id, shift_val, pkt_now_str))
         emp_db_id = cursor.lastrowid
 
     if photo_path and embedding is not None:
@@ -721,6 +722,11 @@ def get_absent_employees_summary(date_str: Optional[str] = None, search: Optiona
     absent_list = []
     for emp in employees:
         emp_id = str(emp.get("employee_id", ""))
+        # Do not mark an employee as absent on dates before they were enrolled
+        enroll_date = str(emp.get("created_at") or "").strip()[:10]
+        if enroll_date and len(enroll_date) == 10 and date_str < enroll_date:
+            continue
+
         if emp_id not in punched_ids:
             # Shift filter
             emp_shift = emp.get("assigned_shift_id") or "auto"

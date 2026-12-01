@@ -1480,8 +1480,12 @@ def get_absent_employees_endpoint(request: Request, date: Optional[str] = None, 
     if not date:
         date = get_pkt_now().strftime("%Y-%m-%d")
     all_employees = get_all_employees(company_id=cid)
+    eligible_employees = [
+        e for e in all_employees
+        if not (e.get("created_at") and len(str(e["created_at"]).strip()) >= 10 and date < str(e["created_at"]).strip()[:10])
+    ]
     absent_list = get_absent_employees_summary(date_str=date, search=search, shift_filter=shift, company_id=cid)
-    total_staff = len(all_employees)
+    total_staff = len(eligible_employees)
     total_absent = len(absent_list)
     total_present = max(0, total_staff - total_absent)
     rate = round((total_absent / total_staff * 100), 1) if total_staff > 0 else 0.0
