@@ -113,6 +113,8 @@ window.fetch = async function(...args) {
 
 function showLoginView() {
 
+    document.documentElement.classList.remove('auth-boot-loading');
+
     const loginView = document.getElementById('loginView');
 
     const appRoot = document.getElementById('appRoot');
@@ -146,6 +148,8 @@ function showLoginView() {
 }
 
 function showAdminOrHrView(role) {
+
+    document.documentElement.classList.remove('auth-boot-loading');
 
     const loginView = document.getElementById('loginView');
 
@@ -200,6 +204,8 @@ function showAdminOrHrView(role) {
 }
 
 function showEmployeePortalView() {
+
+    document.documentElement.classList.remove('auth-boot-loading');
 
     const loginView = document.getElementById('loginView');
 
@@ -327,9 +333,15 @@ function routeByRole(user) {
         return;
     }
 
+    localStorage.setItem('digitalsofts_logged_in', '1');
+    document.documentElement.classList.remove('auth-boot-loading');
+
     const superNav = document.getElementById('superAdminSidebarNav');
     const companyNav = document.getElementById('companySidebarNav');
     const enrollBtn = document.getElementById('headerEnrollStaffBtn');
+
+    const hashTab = (window.location.hash || '').replace('#', '').trim();
+    const savedTab = hashTab || localStorage.getItem('digitalsofts_active_tab') || '';
 
     if (user.role === 'employee') {
         stopDashboardIntervals();
@@ -345,7 +357,8 @@ function routeByRole(user) {
         loadCompaniesFleet();
         loadSystemUsers();
         loadSubscriptionRequests();
-        switchTab('companies');
+        const superAllowed = ['companies', 'subscriptions', 'settings'];
+        switchTab(superAllowed.includes(savedTab) ? savedTab : 'companies');
     } else {
         // company_admin, hr, operator
         showAdminOrHrView(user.role);
@@ -354,7 +367,10 @@ function routeByRole(user) {
         if (superNav) superNav.classList.add('hidden');
         if (companyNav) companyNav.classList.remove('hidden');
         if (enrollBtn) enrollBtn.classList.remove('hidden');
-        switchTab('dashboard');
+        const tenantAllowed = user.role === 'hr'
+            ? ['dashboard', 'cameras', 'attendance', 'absent', 'events', 'unknown', 'employees']
+            : ['dashboard', 'cameras', 'attendance', 'absent', 'events', 'unknown', 'employees', 'settings'];
+        switchTab(tenantAllowed.includes(savedTab) ? savedTab : 'dashboard');
     }
 }
 
@@ -390,6 +406,8 @@ async function checkAuth() {
 
     
 
+    localStorage.removeItem('digitalsofts_logged_in');
+    localStorage.removeItem('auth_token');
     currentUser = null;
 
     stopDashboardIntervals();
@@ -565,6 +583,11 @@ async function logout() {
     }
 
     localStorage.removeItem('auth_token');
+    localStorage.removeItem('digitalsofts_logged_in');
+    localStorage.removeItem('digitalsofts_active_tab');
+    if (window.location.hash) {
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
 
     currentUser = null;
 
@@ -1671,12 +1694,18 @@ function switchTab(tabId) {
     }
 
     currentTab = tabId;
+    try {
+        localStorage.setItem('digitalsofts_active_tab', tabId);
+        history.replaceState(null, '', `#${tabId}`);
+    } catch (e) {}
 
     document.querySelectorAll('.nav-item').forEach(btn => btn.classList.remove('active'));
 
     document.querySelectorAll('.tab-content').forEach(section => section.classList.add('hidden'));
 
-    const navBtn = document.getElementById(`nav-${tabId}`);
+    const navBtn = (tabId === 'settings' && currentUser && currentUser.role === 'super_admin')
+        ? (document.getElementById('nav-super-settings') || document.getElementById('nav-settings'))
+        : document.getElementById(`nav-${tabId}`);
 
     const section = document.getElementById(`tab-${tabId}`);
 

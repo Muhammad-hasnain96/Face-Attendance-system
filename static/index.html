@@ -23,9 +23,31 @@
 
     <link rel="stylesheet" href="/static/styles.css?v=3.7.0">
 
+    <!-- Prevent landing-page flash when an authenticated session is refreshing -->
+    <script>
+        try {
+            if (localStorage.getItem('auth_token') || localStorage.getItem('digitalsofts_logged_in') === '1') {
+                document.documentElement.classList.add('auth-boot-loading');
+            }
+        } catch (e) {}
+    </script>
+    <style>
+        html.auth-boot-loading #loginView { display: none !important; }
+        #authBootLoader { display: none; }
+        html.auth-boot-loading #authBootLoader { display: flex !important; }
+    </style>
+
 </head>
 
 <body class="h-full flex flex-col overflow-hidden selection:bg-orange-500 selection:text-white bg-slate-950 font-sans">
+
+    <!-- Clean Boot Loader (shown briefly only while verifying active session on refresh) -->
+    <div id="authBootLoader" class="fixed inset-0 z-50 bg-slate-50 flex flex-col items-center justify-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-gradient-to-tr from-orange-600 via-orange-500 to-amber-500 flex items-center justify-center shadow-lg shadow-orange-500/25">
+            <i class="fa-solid fa-circle-notch fa-spin text-white text-lg"></i>
+        </div>
+        <p class="text-xs font-semibold text-slate-500 font-mono">Restoring your dashboard...</p>
+    </div>
 
     <!-- ============================================================== -->
     <!-- PUBLIC SAAS MARKETING, PRICING & CLIENT LANDING PAGE (VisionAttend) -->
