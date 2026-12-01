@@ -1154,9 +1154,12 @@
 
     <div id="appRoot" class="h-full w-full flex overflow-hidden hidden">
 
-        <!-- LEFT SIDEBAR -->
+        <!-- MOBILE SIDEBAR BACKDROP -->
+        <div id="mobileSidebarBackdrop" onclick="closeMobileSidebar()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-30 hidden md:hidden"></div>
 
-        <aside class="w-64 h-full bg-slate-900/95 border-r border-slate-800/80 flex flex-col z-30 shrink-0 overflow-hidden">
+        <!-- LEFT SIDEBAR (Responsive Drawer on Mobile, Fixed on Desktop) -->
+
+        <aside id="appSidebar" class="fixed inset-y-0 left-0 z-40 w-64 h-full bg-slate-900/95 border-r border-slate-800/80 flex flex-col shrink-0 overflow-hidden transform -translate-x-full md:relative md:translate-x-0 transition-transform duration-200 ease-in-out">
 
             <!-- Brand Header -->
 
@@ -1185,6 +1188,10 @@
                     </div>
 
                 </div>
+
+                <button type="button" onclick="closeMobileSidebar()" class="md:hidden p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition" title="Close Menu">
+                    <i class="fa-solid fa-xmark text-base"></i>
+                </button>
 
             </div>
 
@@ -1352,19 +1359,23 @@
 
         <!-- TOP APPLICATION BAR -->
 
-        <header class="h-16 bg-slate-900/80 border-b border-slate-800/80 backdrop-blur-md px-6 flex items-center justify-between z-20 shrink-0">
+        <header class="h-16 bg-slate-900/80 border-b border-slate-800/80 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 z-20 shrink-0">
 
-            <!-- Breadcrumbs -->
+            <!-- Mobile Menu Button & Breadcrumbs -->
 
-            <div class="flex items-center space-x-3">
+            <div class="flex items-center space-x-2 sm:space-x-3 min-w-0">
 
-                <div class="flex items-center space-x-2 text-xs">
+                <button type="button" onclick="toggleMobileSidebar()" class="md:hidden p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 shrink-0 transition" title="Open Menu">
+                    <i class="fa-solid fa-bars text-sm"></i>
+                </button>
 
-                    <span class="text-slate-400">Enterprise</span>
+                <div class="flex items-center space-x-2 text-xs min-w-0">
 
-                    <i class="fa-solid fa-chevron-right text-[10px] text-slate-500"></i>
+                    <span class="hidden sm:inline text-slate-400">Enterprise</span>
 
-                    <span id="breadcrumbCurrent" class="font-semibold text-white">Executive Overview</span>
+                    <i class="hidden sm:inline fa-solid fa-chevron-right text-[10px] text-slate-500"></i>
+
+                    <span id="breadcrumbCurrent" class="font-semibold text-white truncate">Executive Overview</span>
 
                 </div>
 
@@ -1372,7 +1383,7 @@
 
             <!-- Right Controls -->
 
-            <div class="flex items-center space-x-4">
+            <div class="flex items-center space-x-2 sm:space-x-4 shrink-0">
 
                 <!-- Clock with Pakistan Standard Time Badge -->
 
@@ -1418,17 +1429,18 @@
 
                 <!-- Primary CTA: Enroll Staff -->
 
-                <button id="headerEnrollStaffBtn" onclick="openEnrollModal()" class="bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow-lg shadow-orange-500/25 transition flex items-center space-x-2">
+                <button id="headerEnrollStaffBtn" onclick="openEnrollModal()" class="bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white text-xs font-semibold px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg shadow-lg shadow-orange-500/25 transition flex items-center space-x-1.5 sm:space-x-2 shrink-0">
 
                     <i class="fa-solid fa-user-plus text-xs"></i>
 
-                    <span>Enroll Staff</span>
+                    <span class="hidden sm:inline">Enroll Staff</span>
+                    <span class="sm:hidden">Enroll</span>
 
                 </button>
 
                 <!-- User Profile & Logout -->
 
-                <div class="flex items-center pl-3 border-l border-slate-800 space-x-2.5">
+                <div class="flex items-center pl-2 sm:pl-3 border-l border-slate-800 space-x-1.5 sm:space-x-2.5">
 
                     <div class="flex items-center space-x-2">
 
@@ -1465,9 +1477,9 @@
         <!-- DYNAMIC PAGE BODY CONTAINER -->
 
                 <!-- SUPER ADMIN WORKSPACE FLOATING RETURN BANNER -->
-        <div id="superAdminWorkspaceBanner" class="hidden mx-6 mt-4 p-4 rounded-2xl bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white shadow-xl flex items-center justify-between border border-orange-400/40 z-30">
+        <div id="superAdminWorkspaceBanner" class="hidden mx-3 sm:mx-6 mt-3 sm:mt-4 p-3.5 sm:p-4 rounded-2xl bg-gradient-to-r from-orange-600 via-orange-500 to-amber-500 text-white shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 border border-orange-400/40 z-30">
             <div class="flex items-center space-x-3.5">
-                <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center font-bold text-lg shadow-sm border border-white/20">
+                <div class="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-md flex items-center justify-center font-bold text-lg shadow-sm border border-white/20 shrink-0">
                     <i class="fa-solid fa-building-circle-check"></i>
                 </div>
                 <div>
@@ -1478,13 +1490,13 @@
                     <div class="text-sm font-bold">Viewing Company: <span id="superAdminActiveTenantTitle" class="underline decoration-white/60 decoration-2">DigitalSofts Enterprise</span></div>
                 </div>
             </div>
-            <button type="button" onclick="exitCompanyWorkspace()" class="bg-white hover:bg-slate-100 text-orange-600 font-bold px-4 py-2 rounded-xl text-xs shadow-md transition flex items-center space-x-2">
+            <button type="button" onclick="exitCompanyWorkspace()" class="w-full sm:w-auto justify-center bg-white hover:bg-slate-100 text-orange-600 font-bold px-4 py-2 rounded-xl text-xs shadow-md transition flex items-center space-x-2 shrink-0">
                 <i class="fa-solid fa-arrow-left"></i>
                 <span>Return to Super Admin Console</span>
             </button>
         </div>
 
-        <main id="mainContent" class="flex-1 overflow-y-auto p-6 space-y-6">
+        <main id="mainContent" class="flex-1 overflow-y-auto p-3 sm:p-6 space-y-5 sm:space-y-6">
 
             <!-- TAB 1: EXECUTIVE OVERVIEW (DASHBOARD) -->
 
