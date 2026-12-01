@@ -15,6 +15,7 @@ except ImportError:
 from backend.database import (
     get_setting, update_setting,
     get_pkt_now,
+    get_companies,
     get_unsynced_employees, mark_employees_synced,
     get_unsynced_attendance_logs, mark_attendance_logs_synced,
     get_unsynced_detection_events, mark_detection_events_synced,
@@ -97,16 +98,14 @@ class SupabaseSyncService:
         if not test_url or not test_key:
             return False, "Supabase Project URL and API Key must be provided."
 
-        if not self.is_internet_available(timeout=2.0):
-            return False, "Offline: No active internet connection detected on this system."
-
         try:
             temp_client = create_client(test_url, test_key)
-            # Test query: check if attendance_logs or employees table exists and responds
-            res = temp_client.table("attendance_logs").select("id").limit(1).execute()
+            # Test query: check if companies and attendance_logs tables exist and respond
+            temp_client.table("companies").select("id").limit(1).execute()
+            temp_client.table("attendance_logs").select("id").limit(1).execute()
             self.is_online = True
             self.last_error = ""
-            return True, "Successfully connected to Supabase! Tables are online and ready."
+            return True, "Successfully connected to Supabase! Multi-tenant tables are online and ready."
         except Exception as e:
             err_msg = str(e)
             if "relation" in err_msg and "does not exist" in err_msg:
@@ -161,8 +160,33 @@ class SupabaseSyncService:
             self._col_cache[key] = False
             return False
 
-    def sync_now(self) -> Dict[str, Any]:
-        """Executes a synchronization cycle from Local SQLite to Supabase."""
+    def _sync_companies(self, client) -> Optional[str]:
+        """Upserts all local company tenants to Supabase public.companies before syncing child rows."""
+        try:
+            companies = get_companies()
+            if not companies:
+                return None
+            comp_payload = []
+            for c in companies:
+                comp_payload.append({
+                    "id": c["id"],
+                    "name": c["name"],
+                    "slug": c["slug"],
+                    "license_key": c.get("license_key") or f"LIC-{c['id']}",
+                    "max_cameras": int(c.get("max_cameras") or 4),
+                    "max_employees": int(c.get("max_employees") or 100),
+                    "status": c.get("status") or "active",
+                    "contact_email": c.get("contact_email") or "",
+                    "contact_phone": c.get("contact_phone") or "",
+                    "plan": c.get("plan") or "Enterprise Pro",
+                })
+            client.table("companies").upsert(comp_payload, on_conflict="id").execute()
+            return None
+        except Exception as e:
+            return f"Companies: {str(e)}"
+
+    def sync_now(self, max_batches: int = 5) -> Dict[str, Any]:
+        """Executes a multi-tenant safe synchronization cycle from Local SQLite to Supabase."""
         if self.is_syncing:
             return {"success": False, "message": "Synchronization is already in progress.", "status": "syncing"}
 
@@ -170,21 +194,24 @@ class SupabaseSyncService:
         if not client:
             return {"success": False, "message": "Supabase is not configured.", "status": "not_configured"}
 
-        if not self.is_internet_available(timeout=2.5):
-            self.is_online = False
-            self.last_error = "No internet connection"
-            return {"success": False, "message": "Offline: No internet. Records are safely stored in local SQLite.", "status": "offline"}
-
         with self.sync_lock:
             self.is_syncing = True
             synced_total = 0
             errors = []
 
             try:
-                # 1. Sync Employees
-                unsynced_emp = get_unsynced_employees(limit=100)
-                if unsynced_emp:
-                    has_emp_comp = self._has_column(client, "employees", "company_id")
+                # 0. Sync Companies First (Satisfies Foreign Keys for all existing and new tenants)
+                comp_err = self._sync_companies(client)
+                if comp_err:
+                    errors.append(comp_err)
+
+                # 1. Sync Employees (Tenant Isolated via company_id)
+                has_emp_comp = self._has_column(client, "employees", "company_id")
+                emp_conflict = "company_id,employee_id" if has_emp_comp else "employee_id"
+                for _ in range(max_batches):
+                    unsynced_emp = get_unsynced_employees(limit=250)
+                    if not unsynced_emp:
+                        break
                     emp_payload = []
                     for e in unsynced_emp:
                         emp_row = {
@@ -194,24 +221,29 @@ class SupabaseSyncService:
                             "photo_path": e.get("photo_path", "")
                         }
                         if has_emp_comp:
-                            emp_row["company_id"] = e.get("company_id", "default-company")
+                            emp_row["company_id"] = e.get("company_id") or "default-company"
                         emp_payload.append(emp_row)
                     try:
-                        client.table("employees").upsert(emp_payload, on_conflict="employee_id").execute()
-                        mark_employees_synced([e["employee_id"] for e in unsynced_emp])
+                        client.table("employees").upsert(emp_payload, on_conflict=emp_conflict).execute()
+                        mark_employees_synced([e["id"] for e in unsynced_emp])
                         synced_total += len(emp_payload)
                     except Exception as e:
                         errors.append(f"Employees: {str(e)}")
+                        break
 
-                # 2. Sync Official Attendance Logs (Includes Snapshot Image, Covering Type, Punch Type, Shift Status, Work Hours)
-                unsynced_att = get_unsynced_attendance_logs(limit=250)
-                if unsynced_att:
-                    has_att_img = self._has_column(client, "attendance_logs", "snapshot_image")
-                    has_att_cov = self._has_column(client, "attendance_logs", "covering_type")
-                    has_punch_type = self._has_column(client, "attendance_logs", "punch_type")
-                    has_shift_status = self._has_column(client, "attendance_logs", "shift_status")
-                    has_work_hours = self._has_column(client, "attendance_logs", "work_hours")
-                    has_att_comp = self._has_column(client, "attendance_logs", "company_id")
+                # 2. Sync Official Attendance Logs in Batches (Tenant Isolated via company_id)
+                has_att_img = self._has_column(client, "attendance_logs", "snapshot_image")
+                has_att_cov = self._has_column(client, "attendance_logs", "covering_type")
+                has_punch_type = self._has_column(client, "attendance_logs", "punch_type")
+                has_shift_status = self._has_column(client, "attendance_logs", "shift_status")
+                has_work_hours = self._has_column(client, "attendance_logs", "work_hours")
+                has_att_comp = self._has_column(client, "attendance_logs", "company_id")
+                att_conflict = "company_id,employee_id,date,time" if has_att_comp else "employee_id,date,time"
+
+                for _ in range(max_batches):
+                    unsynced_att = get_unsynced_attendance_logs(limit=400)
+                    if not unsynced_att:
+                        break
                     att_payload = []
                     for a in unsynced_att:
                         row = {
@@ -237,22 +269,27 @@ class SupabaseSyncService:
                         if has_work_hours:
                             row["work_hours"] = float(a.get("work_hours", 0.0) or 0.0)
                         if has_att_comp:
-                            row["company_id"] = a.get("company_id", "default-company")
+                            row["company_id"] = a.get("company_id") or "default-company"
                         att_payload.append(row)
                     try:
-                        client.table("attendance_logs").upsert(att_payload, on_conflict="employee_id,date,time").execute()
+                        client.table("attendance_logs").upsert(att_payload, on_conflict=att_conflict).execute()
                         mark_attendance_logs_synced([a["id"] for a in unsynced_att])
                         synced_total += len(att_payload)
                     except Exception as e:
                         errors.append(f"Attendance: {str(e)}")
+                        break
 
-                # 3. Sync Detection & Movement Events (Includes Snapshot Image & Alert Flag)
-                unsynced_events = get_unsynced_detection_events(limit=250)
-                if unsynced_events:
-                    has_ev_img = self._has_column(client, "detection_events", "snapshot_image")
-                    has_ev_cov = self._has_column(client, "detection_events", "covering_type")
-                    has_ev_alert = self._has_column(client, "detection_events", "is_alert")
-                    has_ev_comp = self._has_column(client, "detection_events", "company_id")
+                # 3. Sync Detection & Movement Events in Batches (Tenant Isolated via company_id)
+                has_ev_img = self._has_column(client, "detection_events", "snapshot_image")
+                has_ev_cov = self._has_column(client, "detection_events", "covering_type")
+                has_ev_alert = self._has_column(client, "detection_events", "is_alert")
+                has_ev_comp = self._has_column(client, "detection_events", "company_id")
+                ev_conflict = "company_id,employee_id,date,time,camera_id" if has_ev_comp else "employee_id,date,time,camera_id"
+
+                for _ in range(max_batches):
+                    unsynced_events = get_unsynced_detection_events(limit=400)
+                    if not unsynced_events:
+                        break
                     events_payload = []
                     for ev in unsynced_events:
                         row = {
@@ -275,22 +312,26 @@ class SupabaseSyncService:
                         if has_ev_alert:
                             row["is_alert"] = int(ev.get("is_alert", 0))
                         if has_ev_comp:
-                            row["company_id"] = ev.get("company_id", "default-company")
+                            row["company_id"] = ev.get("company_id") or "default-company"
                         events_payload.append(row)
                     try:
-                        client.table("detection_events").upsert(events_payload, on_conflict="employee_id,date,time,camera_id").execute()
+                        client.table("detection_events").upsert(events_payload, on_conflict=ev_conflict).execute()
                         mark_detection_events_synced([ev["id"] for ev in unsynced_events])
                         synced_total += len(events_payload)
                     except Exception as e:
                         errors.append(f"Events: {str(e)}")
+                        break
 
-                # 4. Sync Unknown Visitors (Includes Snapshot Image & Alert Flag)
-                unsynced_unknown = get_unsynced_unknown_faces(limit=200)
-                if unsynced_unknown:
-                    has_unk_img = self._has_column(client, "unknown_faces", "snapshot_image")
-                    has_unk_cov = self._has_column(client, "unknown_faces", "covering_type")
-                    has_unk_alert = self._has_column(client, "unknown_faces", "is_alert")
-                    has_unk_comp = self._has_column(client, "unknown_faces", "company_id")
+                # 4. Sync Unknown Visitors in Batches (Tenant Isolated via company_id)
+                has_unk_img = self._has_column(client, "unknown_faces", "snapshot_image")
+                has_unk_cov = self._has_column(client, "unknown_faces", "covering_type")
+                has_unk_alert = self._has_column(client, "unknown_faces", "is_alert")
+                has_unk_comp = self._has_column(client, "unknown_faces", "company_id")
+
+                for _ in range(max_batches):
+                    unsynced_unknown = get_unsynced_unknown_faces(limit=300)
+                    if not unsynced_unknown:
+                        break
                     unknown_payload = []
                     for u in unsynced_unknown:
                         row = {
@@ -310,7 +351,7 @@ class SupabaseSyncService:
                         if has_unk_alert:
                             row["is_alert"] = int(u.get("is_alert", 0))
                         if has_unk_comp:
-                            row["company_id"] = u.get("company_id", "default-company")
+                            row["company_id"] = u.get("company_id") or "default-company"
                         unknown_payload.append(row)
                     try:
                         client.table("unknown_faces").upsert(unknown_payload, on_conflict="snapshot_path").execute()
@@ -318,6 +359,7 @@ class SupabaseSyncService:
                         synced_total += len(unknown_payload)
                     except Exception as e:
                         errors.append(f"Unknowns: {str(e)}")
+                        break
 
                 self.is_online = True
                 self.last_sync_time = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")

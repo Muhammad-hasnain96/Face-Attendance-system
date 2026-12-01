@@ -1807,21 +1807,25 @@ def update_setting(key: str, value: str, company_id: Optional[str] = "default-co
         pass
 
 # Cloud Sync Helpers
-def get_unsynced_employees(limit: int = 100):
+def get_unsynced_employees(limit: int = 200):
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT id, employee_id, name, department, photo_path, created_at FROM employees WHERE is_synced = 0 LIMIT ?", (limit,))
+    cursor.execute("SELECT id, employee_id, name, department, photo_path, company_id, created_at FROM employees WHERE is_synced = 0 ORDER BY id ASC LIMIT ?", (limit,))
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
-def mark_employees_synced(emp_ids: List[str]):
+def mark_employees_synced(emp_ids: List[Any]):
     if not emp_ids:
         return
     conn = get_connection()
     cursor = conn.cursor()
     placeholders = ",".join(["?"] * len(emp_ids))
-    cursor.execute(f"UPDATE employees SET is_synced = 1 WHERE employee_id IN ({placeholders})", emp_ids)
+    # Support integer primary keys (preferred, tenant-safe) or legacy string employee_id
+    if isinstance(emp_ids[0], int):
+        cursor.execute(f"UPDATE employees SET is_synced = 1 WHERE id IN ({placeholders})", emp_ids)
+    else:
+        cursor.execute(f"UPDATE employees SET is_synced = 1 WHERE employee_id IN ({placeholders})", emp_ids)
     conn.commit()
     conn.close()
 

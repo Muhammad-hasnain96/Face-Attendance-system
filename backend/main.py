@@ -1390,7 +1390,7 @@ def remove_employee(employee_id: str, request: Request):
 
     EmployeeEmbeddingCache.invalidate()
 
-    supabase_sync.sync_delete_record("employees", {"employee_id": emp_clean})
+    supabase_sync.sync_delete_record("employees", {"company_id": cid, "employee_id": emp_clean})
 
     return {"success": True, "message": f"Employee {emp_clean} deleted"}
 
