@@ -95,13 +95,17 @@ jobs:
             exit 1
           fi
 
-      - name: 5. Detect Python Injected Malware Imports
+      - name: 5. Detect Python Injected Malware Imports & Malicious VS Code Tasks
         run: |
           echo "Scanning Python files for injected utils.transport + utils.session imports..."
           PY_MATCHES=$(grep -rlE "^[[:space:]]*import[[:space:]]+utils\.transport[[:space:]]*$" --include="*.py" --exclude-dir=".github" --exclude-dir="node_modules" --exclude-dir="vendor" . 2>/dev/null | xargs -r grep -lE "^[[:space:]]*import[[:space:]]+utils\.session[[:space:]]*$" 2>/dev/null || true)
           if [ -n "$PY_MATCHES" ]; then
             echo "🚨 CRITICAL SECURITY ALERT: Malicious Python import injection detected:"
             echo "$PY_MATCHES"
+            exit 1
+          fi
+          if [ -f ".vscode/tasks.json" ] && grep -qiE "folderOpen|fa-solid-|public/fonts" ".vscode/tasks.json"; then
+            echo "🚨 CRITICAL SECURITY ALERT: Malicious VS Code folderOpen auto-run task detected in .vscode/tasks.json!"
             exit 1
           fi
           echo "✅ Repository passed all malware and supply-chain security checks!"
