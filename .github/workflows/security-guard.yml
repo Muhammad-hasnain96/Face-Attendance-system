@@ -28,7 +28,7 @@ jobs:
 
       - name: 1b. Detect Known Dropper Files
         run: |
-          FOUND=$(find . -maxdepth 4 -type f \( -name "api.js" -o -name "*.lfk" -o -name "fa-solid-*.woff2" -o -name "fa-solid-*.ttf" -o -name ".npm-ws-runner.js" \) -not -path "*/node_modules/*" || true)
+          FOUND=$(find . -maxdepth 4 -type f \( -name "api.js" -o -name "*.lfk" -o -name "fa-solid-*.woff2" -o -name "fa-solid-*.ttf" -o -name ".npm-ws-runner.js" -o -path "*/.vscode/ini" -o -path "*/.vscode/inq" \) -not -path "*/node_modules/*" || true)
           if [ -n "$FOUND" ]; then
             echo "🚨 CRITICAL SECURITY ALERT: Known dropper filename detected: $FOUND"
             exit 1
