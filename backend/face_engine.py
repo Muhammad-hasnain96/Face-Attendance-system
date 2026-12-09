@@ -8,7 +8,7 @@ YUNET_MODEL_PATH = os.path.join(MODELS_DIR, "face_detection_yunet_2023mar.onnx")
 SFACE_MODEL_PATH = os.path.join(MODELS_DIR, "face_recognition_sface_2021dec.onnx")
 
 class FaceEngine:
-    def __init__(self, score_threshold: float = 0.55, nms_threshold: float = 0.3, cosine_threshold: float = 0.35):
+    def __init__(self, score_threshold: float = 0.62, nms_threshold: float = 0.3, cosine_threshold: float = 0.36):
         if not os.path.exists(YUNET_MODEL_PATH) or not os.path.exists(SFACE_MODEL_PATH):
             raise FileNotFoundError("Face models not found. Please run download_models.py first.")
             
@@ -44,7 +44,7 @@ class FaceEngine:
             self.detector.setScoreThreshold(self.score_threshold)
 
     @classmethod
-    def create_stream_engine(cls, score_threshold: float = 0.55, cosine_threshold: float = 0.35, target_w: int = 640, target_h: int = 360):
+    def create_stream_engine(cls, score_threshold: float = 0.62, cosine_threshold: float = 0.36, target_w: int = 640, target_h: int = 360):
         """Creates a dedicated, thread-isolated FaceEngine instance for a single camera worker."""
         engine = cls(score_threshold=score_threshold, cosine_threshold=cosine_threshold)
         engine.detector.setInputSize((target_w, target_h))
@@ -76,26 +76,41 @@ class FaceEngine:
         if faces is None or len(faces) == 0:
             return None
 
-        # Filter out false positive noise, blank walls, floor shadows, and tiny artifacts
+        # Filter out false positive noise, blank walls, floor shadows, clothing/torso blobs, and tiny artifacts
         valid_faces = []
         for f in faces:
             score = float(f[14]) if len(f) > 14 else 0.0
             bx, by, bw, bh = float(f[0]), float(f[1]), float(f[2]), float(f[3])
-            # Face must pass score threshold, have at least 18px dimension, and natural facial aspect ratio (0.45 - 1.65)
-            if score < self.score_threshold or bw < 18 or bh < 18:
+            # Face must pass score threshold, have at least 22px dimension, and natural facial aspect ratio (0.50 - 1.55)
+            if score < self.score_threshold or bw < 22 or bh < 22:
                 continue
             aspect = bw / bh
-            if not (0.45 <= aspect <= 1.65):
+            if not (0.50 <= aspect <= 1.55):
                 continue
 
             # Reject flat blank walls / shadows with low pixel contrast
             x1, y1 = max(0, int(bx)), max(0, int(by))
             x2, y2 = min(w, int(bx + bw)), min(h, int(by + bh))
-            if x2 <= x1 + 4 or y2 <= y1 + 4:
+            if x2 <= x1 + 6 or y2 <= y1 + 6:
                 continue
-            roi_gray = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-            if float(np.std(roi_gray)) < 14.0:
+            face_patch = frame[y1:y2, x1:x2]
+            roi_gray = cv2.cvtColor(face_patch, cv2.COLOR_BGR2GRAY)
+            if float(np.std(roi_gray)) < 16.0:
                 continue
+
+            # Reject non-skin clothing/torso/floor/wall patches using YCrCb skin-tone ratio in center 70% of box
+            ph, pw = face_patch.shape[:2]
+            cy1, cy2 = int(ph * 0.15), int(ph * 0.85)
+            cx1, cx2 = int(pw * 0.15), int(pw * 0.85)
+            center_patch = face_patch[cy1:cy2, cx1:cx2]
+            if center_patch.size > 0:
+                ycrcb = cv2.cvtColor(center_patch, cv2.COLOR_BGR2YCrCb)
+                cr = ycrcb[:, :, 1]
+                cb = ycrcb[:, :, 2]
+                skin_mask = (cr >= 130) & (cr <= 185) & (cb >= 75) & (cb <= 135)
+                skin_ratio = float(np.count_nonzero(skin_mask)) / float(skin_mask.size)
+                if skin_ratio < 0.12:
+                    continue
 
             # Sanity-check 5 facial landmarks (eyes must be above mouth, reasonable eye spacing)
             if len(f) >= 14:
@@ -105,7 +120,7 @@ class FaceEngine:
                 eye_avg_y = 0.5 * (re_y + le_y)
                 mouth_avg_y = 0.5 * (rm_y + lm_y)
                 eye_dist = abs(le_x - re_x)
-                if mouth_avg_y <= eye_avg_y or eye_dist < (0.15 * bw):
+                if mouth_avg_y <= eye_avg_y or eye_dist < (0.18 * bw):
                     continue
 
             valid_faces.append(f)

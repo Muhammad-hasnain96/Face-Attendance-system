@@ -272,9 +272,9 @@ def init_db():
 
     # Default system settings calibrated for Enterprise Shift Management & AI Surveillance
     default_settings = {
-        "cosine_threshold": "0.35",
+        "cosine_threshold": "0.36",
         "cooldown_minutes": "30",
-        "detector_score_threshold": "0.55",
+        "detector_score_threshold": "0.62",
         "attendance_mode": "entry_exit",
         "shift_name": "General Morning Shift",
         "shift_start": "09:00",
@@ -295,10 +295,10 @@ def init_db():
     for k, v in default_settings.items():
         cursor.execute("INSERT OR IGNORE INTO system_settings (key, value, company_id) VALUES (?, ?, 'default-company')", (k, v))
 
-    # Auto-calibrate thresholds so false wall/shadow detections are eliminated across all tenants
+    # Auto-calibrate thresholds so false clothing/wall/shadow detections are eliminated across all tenants
     try:
-        cursor.execute("UPDATE system_settings SET value = '0.35' WHERE key = 'cosine_threshold' AND (CAST(value AS REAL) < 0.345 OR CAST(value AS REAL) >= 0.375)")
-        cursor.execute("UPDATE system_settings SET value = '0.55' WHERE key = 'detector_score_threshold' AND (CAST(value AS REAL) < 0.52 OR CAST(value AS REAL) >= 0.62)")
+        cursor.execute("UPDATE system_settings SET value = '0.36' WHERE key = 'cosine_threshold' AND (CAST(value AS REAL) < 0.355 OR CAST(value AS REAL) >= 0.38)")
+        cursor.execute("UPDATE system_settings SET value = '0.62' WHERE key = 'detector_score_threshold' AND (CAST(value AS REAL) < 0.60 OR CAST(value AS REAL) >= 0.68)")
     except Exception:
         pass
 
