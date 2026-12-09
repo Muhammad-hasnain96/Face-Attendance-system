@@ -1277,3 +1277,17 @@ body:not(.theme-dark) #tab-companies .saas-card {
     border: 1px solid #e2e8f0 !important;
     box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 10px 25px -5px rgba(0, 0, 0, 0.02) !important;
 }
+
+.sidebar-search-hidden {
+    display: none !important;
+}
+
+body:not(.theme-dark) #sidebarSearchInput {
+    background: #f8fafc !important;
+    border-color: #cbd5e1 !important;
+    color: #0f172a !important;
+}
+
+body:not(.theme-dark) #sidebarSearchInput::placeholder {
+    color: #94a3b8 !important;
+}

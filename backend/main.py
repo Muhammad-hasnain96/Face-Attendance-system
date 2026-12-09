@@ -1224,6 +1224,12 @@ async def register_employee(
 
         raise HTTPException(status_code=400, detail="Name and Employee ID are required")
 
+    if get_employee_by_id(employee_id, company_id=cid):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Employee ID '{employee_id}' already exists. Please use a unique ID or use Edit / Angles on the existing staff card."
+        )
+
 
 
     if not photos or len(photos) == 0:

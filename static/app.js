@@ -3563,9 +3563,10 @@ async function loadEmployees() {
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold bg-orange-50 text-orange-600 border border-orange-200/80">
                         ID: ${emp.employee_id}
                     </span>
-                    <div class="flex items-center space-x-1">
-                        <button type="button" onclick="openEditStaffModal('${emp.employee_id}')" class="text-slate-500 hover:text-orange-600 p-1.5 rounded-lg hover:bg-orange-50 transition" title="Edit Staff Profile">
-                            <i class="fa-solid fa-pen-to-square text-xs"></i>
+                    <div class="flex items-center space-x-1.5">
+                        <button type="button" onclick="openEditStaffModal('${emp.employee_id}')" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-orange-50 text-slate-700 hover:text-orange-600 border border-slate-200 hover:border-orange-200 transition flex items-center space-x-1 text-[11px] font-semibold" title="Edit Staff Profile">
+                            <i class="fa-solid fa-pen-to-square text-[10px]"></i>
+                            <span>Edit</span>
                         </button>
                         <button type="button" onclick="deleteStaff('${emp.employee_id}')" class="text-slate-400 hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-50 transition" title="Delete Staff Profile">
                             <i class="fa-regular fa-trash-can text-xs"></i>
@@ -4046,6 +4047,54 @@ function clearSelectedPhotos() {
 
 }
 
+function computeNextEmployeeId(empList) {
+    const existingIds = new Set(
+        (empList || []).map(id => String(id).trim().toUpperCase())
+    );
+    let maxNum = 0;
+    existingIds.forEach(id => {
+        const m = id.match(/^EMP-(\d+)$/i);
+        if (m) {
+            const num = parseInt(m[1], 10);
+            if (!Number.isNaN(num) && num > maxNum) maxNum = num;
+        }
+    });
+    let nextNum = maxNum + 1;
+    let candidate = `EMP-${String(nextNum).padStart(2, '0')}`;
+    while (existingIds.has(candidate)) {
+        nextNum += 1;
+        candidate = `EMP-${String(nextNum).padStart(2, '0')}`;
+    }
+    return candidate;
+}
+
+async function suggestNextEmployeeId() {
+    const empIdInput = document.getElementById('enrollEmpId');
+    if (!empIdInput) return;
+
+    let keys = Object.keys(employeesMap || {});
+    if (keys.length === 0) {
+        try {
+            const res = await fetch('/api/employees');
+            if (res.ok) {
+                const list = await res.json();
+                if (Array.isArray(list)) {
+                    list.forEach(e => {
+                        if (e && e.employee_id) employeesMap[e.employee_id] = e;
+                    });
+                    keys = Object.keys(employeesMap);
+                }
+            }
+        } catch (e) {
+            console.warn('Could not fetch employees for ID suggestion:', e);
+        }
+    }
+
+    if (!empIdInput.value.trim()) {
+        empIdInput.value = computeNextEmployeeId(keys);
+    }
+}
+
 function openEnrollModal() {
 
     const modal = document.getElementById('enrollModal');
@@ -4061,6 +4110,8 @@ function openEnrollModal() {
     document.getElementById('enrollForm')?.reset();
 
     clearSelectedPhotos();
+
+    suggestNextEmployeeId();
 
     const errBox = document.getElementById('enrollError');
 
@@ -4182,6 +4233,8 @@ async function submitEnrollment(event) {
 
         errBox.classList.remove('hidden');
 
+        errBox.style.display = 'block';
+
         return;
 
     }
@@ -4280,6 +4333,8 @@ async function submitEnrollment(event) {
         errBox.innerText = err.message;
 
         errBox.classList.remove('hidden');
+
+        errBox.style.display = 'block';
 
     } finally {
 
@@ -7994,6 +8049,56 @@ function initLandingTabsScrollspy() {
         loginView.addEventListener('scroll', handleScroll, { passive: true });
     }
     window.addEventListener('scroll', handleScroll, { passive: true });
+}
+
+function filterSidebarNav(rawQuery) {
+    const query = (rawQuery || '').trim().toLowerCase();
+    const clearBtn = document.getElementById('sidebarSearchClear');
+    const emptyMsg = document.getElementById('sidebarSearchEmpty');
+    if (clearBtn) clearBtn.classList.toggle('hidden', query.length === 0);
+
+    const navContainers = ['superAdminSidebarNav', 'companySidebarNav'];
+    let visibleCount = 0;
+
+    navContainers.forEach(containerId => {
+        const container = document.getElementById(containerId);
+        if (!container || container.classList.contains('hidden')) return;
+
+        const groups = Array.from(container.children);
+        groups.forEach(group => {
+            const items = group.querySelectorAll('.nav-item');
+            if (items.length === 0) return;
+
+            let groupVisible = 0;
+            items.forEach(btn => {
+                const labelEl = btn.querySelector('.nav-label');
+                const labelText = (labelEl ? labelEl.innerText : btn.innerText || '').trim().toLowerCase();
+                const matches = !query || labelText.includes(query);
+                btn.classList.toggle('sidebar-search-hidden', !matches);
+
+                const isRoleHidden = btn.classList.contains('hidden') || btn.style.display === 'none';
+                if (matches && !isRoleHidden) {
+                    groupVisible += 1;
+                    visibleCount += 1;
+                }
+            });
+
+            group.classList.toggle('sidebar-search-hidden', groupVisible === 0);
+        });
+    });
+
+    if (emptyMsg) {
+        emptyMsg.classList.toggle('hidden', !(query.length > 0 && visibleCount === 0));
+    }
+}
+
+function clearSidebarSearch() {
+    const input = document.getElementById('sidebarSearchInput');
+    if (input) {
+        input.value = '';
+        input.focus();
+    }
+    filterSidebarNav('');
 }
 
 document.addEventListener('DOMContentLoaded', function() {
