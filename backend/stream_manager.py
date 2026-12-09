@@ -81,8 +81,8 @@ class SettingsCache:
             if (now - last > cls._ttl) or (cid not in cls._company_settings):
                 try:
                     cls._company_settings[cid] = {
-                        "cosine_threshold": get_setting("cosine_threshold", "0.36", company_id=cid),
-                        "detector_score_threshold": get_setting("detector_score_threshold", "0.58", company_id=cid),
+                        "cosine_threshold": get_setting("cosine_threshold", "0.33", company_id=cid),
+                        "detector_score_threshold": get_setting("detector_score_threshold", "0.48", company_id=cid),
                         "cooldown_minutes": get_setting("cooldown_minutes", "30", company_id=cid),
                         "attendance_mode": get_setting("attendance_mode", "entry_exit", company_id=cid),
                         "event_cooldown_minutes": get_setting("event_cooldown_minutes", "3", company_id=cid),
@@ -124,8 +124,8 @@ class CameraStream:
         self.target_h = target_h
         
         # Dedicated thread-isolated FaceEngine per stream to prevent multi-threading DNN corruption
-        det_score = float(SettingsCache.get("detector_score_threshold", "0.58", company_id=self.company_id))
-        cos_score = float(SettingsCache.get("cosine_threshold", "0.38", company_id=self.company_id))
+        det_score = float(SettingsCache.get("detector_score_threshold", "0.48", company_id=self.company_id))
+        cos_score = float(SettingsCache.get("cosine_threshold", "0.33", company_id=self.company_id))
         self.face_engine = FaceEngine.create_stream_engine(
             score_threshold=det_score,
             cosine_threshold=cos_score,
@@ -281,20 +281,22 @@ class CameraStream:
             if self.face_engine is not None:
                 is_detection_frame = (self.frame_counter % self.frame_skip == 0)
                 detected_faces = None
+                detection_frame = resized_frame
                 if is_detection_frame:
-                    detected_faces = self.face_engine.detect_faces(resized_frame)
+                    detection_frame = FaceEngine.enhance_for_detection(resized_frame)
+                    detected_faces = self.face_engine.detect_faces(detection_frame)
 
                 tracks = self.tracker.update(detected_faces, is_detection_frame=is_detection_frame)
                 known_employees = EmployeeEmbeddingCache.get_embeddings(company_id=self.company_id)
                 
                 # Fetch threshold and cooldown settings from memory cache
                 try:
-                    cos_thresh = float(SettingsCache.get("cosine_threshold", "0.38", company_id=self.company_id))
+                    cos_thresh = float(SettingsCache.get("cosine_threshold", "0.33", company_id=self.company_id))
                     cooldown_mins = int(SettingsCache.get("cooldown_minutes", "30", company_id=self.company_id))
                     att_mode = SettingsCache.get("attendance_mode", "daily_once", company_id=self.company_id)
                     event_cooldown_mins = int(SettingsCache.get("event_cooldown_minutes", "3", company_id=self.company_id))
                 except (ValueError, TypeError):
-                    cos_thresh = 0.38
+                    cos_thresh = 0.33
                     cooldown_mins = 30
                     att_mode = "daily_once"
                     event_cooldown_mins = 3
@@ -316,8 +318,8 @@ class CameraStream:
                     min_face_dim = min(w, h)
                     if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 14:
                         try:
-                            # Align & extract 128-d feature
-                            aligned_face, feature = self.face_engine.extract_feature(resized_frame, track.face_data)
+                            # Align & extract 128-d feature from enhanced detection frame
+                            aligned_face, feature = self.face_engine.extract_feature(detection_frame, track.face_data)
                             match_emp, score = self.face_engine.match_face(feature, known_employees, cos_thresh, is_covered=track.is_covered)
 
                             # Multi-frame consensus verification

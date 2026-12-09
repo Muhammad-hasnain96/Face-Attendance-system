@@ -8,7 +8,7 @@ YUNET_MODEL_PATH = os.path.join(MODELS_DIR, "face_detection_yunet_2023mar.onnx")
 SFACE_MODEL_PATH = os.path.join(MODELS_DIR, "face_recognition_sface_2021dec.onnx")
 
 class FaceEngine:
-    def __init__(self, score_threshold: float = 0.58, nms_threshold: float = 0.3, cosine_threshold: float = 0.38):
+    def __init__(self, score_threshold: float = 0.48, nms_threshold: float = 0.3, cosine_threshold: float = 0.33):
         if not os.path.exists(YUNET_MODEL_PATH) or not os.path.exists(SFACE_MODEL_PATH):
             raise FileNotFoundError("Face models not found. Please run download_models.py first.")
             
@@ -44,12 +44,27 @@ class FaceEngine:
             self.detector.setScoreThreshold(self.score_threshold)
 
     @classmethod
-    def create_stream_engine(cls, score_threshold: float = 0.58, cosine_threshold: float = 0.38, target_w: int = 640, target_h: int = 360):
+    def create_stream_engine(cls, score_threshold: float = 0.48, cosine_threshold: float = 0.33, target_w: int = 640, target_h: int = 360):
         """Creates a dedicated, thread-isolated FaceEngine instance for a single camera worker."""
         engine = cls(score_threshold=score_threshold, cosine_threshold=cosine_threshold)
         engine.detector.setInputSize((target_w, target_h))
         engine.current_input_size = (target_w, target_h)
         return engine
+
+    @staticmethod
+    def enhance_for_detection(frame: np.ndarray) -> np.ndarray:
+        """Applies subtle CLAHE luminance normalization for dark/backlit CCTV corridors."""
+        if frame is None or frame.size == 0:
+            return frame
+        try:
+            lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+            l_ch, a_ch, b_ch = cv2.split(lab)
+            clahe = cv2.createCLAHE(clipLimit=1.8, tileGridSize=(8, 8))
+            l_enh = clahe.apply(l_ch)
+            merged = cv2.merge((l_enh, a_ch, b_ch))
+            return cv2.cvtColor(merged, cv2.COLOR_LAB2BGR)
+        except Exception:
+            return frame
 
     def detect_faces(self, frame: np.ndarray) -> Optional[np.ndarray]:
         h, w = frame.shape[:2]
@@ -77,9 +92,46 @@ class FaceEngine:
     def extract_feature(self, frame: np.ndarray, face_row: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """
         Aligns and crops the face, then extracts 128-dimensional embedding.
+        Upscales and lightly sharpens small low-res CCTV faces (< 60px) before alignCrop.
         Returns: (aligned_face_image, feature_vector)
         """
-        aligned_face = self.recognizer.alignCrop(frame, face_row)
+        fh, fw = frame.shape[:2]
+        bw, bh = float(face_row[2]), float(face_row[3])
+
+        if min(bw, bh) < 60.0 and bw > 0 and bh > 0:
+            # Extract padded local ROI, upscale 2x with cubic interpolation + mild unsharp mask
+            x, y = float(face_row[0]), float(face_row[1])
+            pad_x = max(16, int(bw * 0.6))
+            pad_y = max(16, int(bh * 0.6))
+            rx1 = max(0, int(x) - pad_x)
+            ry1 = max(0, int(y) - pad_y)
+            rx2 = min(fw, int(x + bw) + pad_x)
+            ry2 = min(fh, int(y + bh) + pad_y)
+
+            roi = frame[ry1:ry2, rx1:rx2]
+            if roi.size > 0 and roi.shape[0] >= 12 and roi.shape[1] >= 12:
+                scale = 2.0
+                up_roi = cv2.resize(roi, (int(roi.shape[1] * scale), int(roi.shape[0] * scale)), interpolation=cv2.INTER_CUBIC)
+                # Subtle unsharp mask for blurry CIF CCTV faces
+                blurred = cv2.GaussianBlur(up_roi, (0, 0), 1.0)
+                sharp_roi = cv2.addWeighted(up_roi, 1.35, blurred, -0.35, 0)
+
+                scaled_row = face_row.astype(np.float32).copy()
+                scaled_row[0] = (scaled_row[0] - rx1) * scale
+                scaled_row[1] = (scaled_row[1] - ry1) * scale
+                scaled_row[2] = scaled_row[2] * scale
+                scaled_row[3] = scaled_row[3] * scale
+                # Scale 5 facial landmarks (indices 4..13)
+                for i in range(4, 14, 2):
+                    scaled_row[i] = (scaled_row[i] - rx1) * scale
+                    scaled_row[i + 1] = (scaled_row[i + 1] - ry1) * scale
+
+                aligned_face = self.recognizer.alignCrop(sharp_roi, scaled_row)
+            else:
+                aligned_face = self.recognizer.alignCrop(frame, face_row)
+        else:
+            aligned_face = self.recognizer.alignCrop(frame, face_row)
+
         feature = self.recognizer.feature(aligned_face)
         norm = np.linalg.norm(feature)
         if norm > 0:
@@ -99,8 +151,8 @@ class FaceEngine:
             return None, 0.0
 
         base_thresh = custom_threshold if custom_threshold is not None else self.cosine_threshold
-        # Calibrated SFace threshold: allow range [0.32, 0.65] (OpenCV SFace standard is 0.363)
-        threshold = max(0.32, min(base_thresh, 0.65))
+        # Calibrated SFace threshold: allow range [0.30, 0.65] (OpenCV SFace standard is 0.363; 0.33 aids low-res CCTV)
+        threshold = max(0.30, min(base_thresh, 0.65))
 
         # Group embeddings by unique employee
         from collections import defaultdict
@@ -139,7 +191,7 @@ class FaceEngine:
             second_score = candidate_scores[1][0]
             if second_score >= threshold:
                 margin = best_score - second_score
-                if margin < 0.020 and best_score < 0.52:
+                if margin < 0.025 and best_score < 0.48:
                     return None, best_score
 
         best_emp = emp_meta[best_eid]
