@@ -3763,9 +3763,6 @@ setInterval(() => {
         showToast("No activity detected — session will expire in 1 minute.", "info");
     }
 }, 15000);
-        console.error("Error loading employees:", e);
-    }
-}
 
 async function deleteStaff(empId) {
 
