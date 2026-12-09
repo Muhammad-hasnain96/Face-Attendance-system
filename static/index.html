@@ -2437,12 +2437,12 @@
                 <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-slate-200/80 dark:border-slate-800">
                     <div>
                         <div class="flex items-center space-x-2.5">
-                            <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Registered Staff Directory</h2>
+                            <h2 class="text-base sm:text-lg font-bold text-slate-900">Registered Staff Directory</h2>
                             <span id="staffTotalBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold font-mono bg-orange-50 text-orange-600 border border-orange-200">
                                 0 Staff
                             </span>
                         </div>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Enrolled personnel with AI biometric embeddings & access control</p>
+                        <p class="text-xs text-slate-500 mt-0.5">Enrolled personnel with AI biometric embeddings & access control</p>
                     </div>
 
                     <div class="flex flex-wrap items-center gap-3">
@@ -3400,6 +3400,58 @@
 
         </div>
 
+    </div>
+
+    <!-- MODAL: EDIT STAFF PROFILE -->
+    <div id="editStaffModal" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4 overflow-y-auto">
+        <div class="bg-white border border-slate-200 rounded-3xl w-full max-w-md shadow-2xl relative text-slate-800 p-6">
+            <div class="flex items-start justify-between pb-4 border-b border-slate-100 mb-4">
+                <div class="flex items-center space-x-2.5">
+                    <div class="w-8 h-8 rounded-xl bg-orange-50 border border-orange-200 flex items-center justify-center">
+                        <i class="fa-solid fa-user-pen text-orange-600 text-sm"></i>
+                    </div>
+                    <div>
+                        <h3 class="text-base font-extrabold text-slate-900">Edit Staff Profile</h3>
+                        <p class="text-[11px] text-slate-500">Update name, department, or assigned work shift.</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closeEditStaffModal()" class="text-slate-400 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 p-2 rounded-xl transition">
+                    <i class="fa-solid fa-xmark text-base"></i>
+                </button>
+            </div>
+
+            <form id="editStaffForm" onsubmit="submitEditStaff(event)" class="space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Employee ID</label>
+                    <input type="text" id="editStaffEmpId" readonly class="w-full bg-slate-100 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold text-slate-600 outline-none cursor-not-allowed">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Full Name <span class="text-rose-500">*</span></label>
+                    <input type="text" id="editStaffName" required placeholder="e.g. Alex Morgan" class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Department</label>
+                    <input type="text" id="editStaffDept" placeholder="e.g. Engineering" class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1.5">Assigned Work Shift</label>
+                    <select id="editStaffShift" class="w-full bg-slate-50 hover:bg-white focus:bg-white border border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-500/20 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 outline-none transition">
+                        <option value="auto">Auto / Flexible (Automatic Arrival Matching)</option>
+                    </select>
+                </div>
+
+                <div class="pt-3 flex justify-end space-x-2.5 border-t border-slate-100">
+                    <button type="button" onclick="closeEditStaffModal()" class="px-4 py-2.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-xl transition">Cancel</button>
+                    <button type="submit" id="editStaffSubmitBtn" class="bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-white text-xs px-5 py-2.5 rounded-xl font-bold shadow-md shadow-orange-500/20 transition flex items-center space-x-1.5 cursor-pointer">
+                        <i class="fa-solid fa-check"></i>
+                        <span>Save Changes</span>
+                    </button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- MODAL: MANAGE EMPLOYEE FACE ANGLES -->

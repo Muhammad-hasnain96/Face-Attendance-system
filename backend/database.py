@@ -810,6 +810,30 @@ def get_employee_attendance_portal(employee_id: str, date_filter: Optional[str] 
         "logs": [dict(l) for l in logs]
     }
 
+def update_employee_profile(employee_id: str, name: str, department: str = "General", assigned_shift_id: str = "auto", company_id: Optional[str] = None) -> bool:
+    """Updates an employee's name, department, and assigned shift, marking the record for cloud re-sync."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    shift_val = assigned_shift_id or "auto"
+    dept_val = department.strip() or "General"
+    if company_id:
+        cursor.execute("""
+        UPDATE employees
+        SET name = ?, department = ?, assigned_shift_id = ?, is_synced = 0
+        WHERE employee_id = ? AND company_id = ?
+        """, (name.strip(), dept_val, shift_val, employee_id, company_id))
+    else:
+        cursor.execute("""
+        UPDATE employees
+        SET name = ?, department = ?, assigned_shift_id = ?, is_synced = 0
+        WHERE employee_id = ?
+        """, (name.strip(), dept_val, shift_val, employee_id))
+    updated = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return updated
+
+
 def delete_employee(employee_id: str, company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()

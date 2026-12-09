@@ -3558,19 +3558,24 @@ async function loadEmployees() {
 
             html += `
             <div class="saas-card p-5 flex flex-col justify-between text-center relative group hover:border-orange-400/60 transition-all duration-200">
-                <!-- Top Header: ID Badge & Delete Action -->
+                <!-- Top Header: ID Badge & Edit/Delete Actions -->
                 <div class="w-full flex items-center justify-between mb-3">
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold bg-orange-50 text-orange-600 border border-orange-200/80">
                         ID: ${emp.employee_id}
                     </span>
-                    <button type="button" onclick="deleteStaff('${emp.employee_id}')" class="text-slate-400 hover:text-rose-500 p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/30 transition" title="Delete Staff Profile">
-                        <i class="fa-regular fa-trash-can text-xs"></i>
-                    </button>
+                    <div class="flex items-center space-x-1">
+                        <button type="button" onclick="openEditStaffModal('${emp.employee_id}')" class="text-slate-500 hover:text-orange-600 p-1.5 rounded-lg hover:bg-orange-50 transition" title="Edit Staff Profile">
+                            <i class="fa-solid fa-pen-to-square text-xs"></i>
+                        </button>
+                        <button type="button" onclick="deleteStaff('${emp.employee_id}')" class="text-slate-400 hover:text-rose-500 p-1.5 rounded-lg hover:bg-rose-50 transition" title="Delete Staff Profile">
+                            <i class="fa-regular fa-trash-can text-xs"></i>
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Center Profile Avatar & Information -->
                 <div class="flex flex-col items-center">
-                    <div class="w-20 h-20 rounded-full overflow-hidden ring-4 ring-orange-500/20 mb-3 shadow-md relative bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                    <div class="w-20 h-20 rounded-full overflow-hidden ring-4 ring-orange-500/20 mb-3 shadow-md relative bg-slate-100 flex items-center justify-center">
                         ${photoUrl ? `
                             <img src="${photoUrl}" class="w-full h-full object-cover" alt="${emp.name}" onerror="this.parentElement.innerHTML='<span class=\'font-bold text-xl text-orange-600\'>${initial}</span>'">
                         ` : `
@@ -3578,11 +3583,11 @@ async function loadEmployees() {
                         `}
                     </div>
 
-                    <h4 class="font-bold text-sm text-slate-900 dark:text-white leading-tight mb-1 truncate max-w-[200px]" title="${emp.name}">${emp.name}</h4>
+                    <h4 class="font-bold text-sm text-slate-900 leading-tight mb-1 truncate max-w-[200px]" title="${emp.name}">${emp.name}</h4>
 
                     <div class="flex flex-wrap items-center justify-center gap-1.5 mb-3">
-                        <span class="inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                            <i class="fa-solid fa-briefcase text-[9px] mr-1 text-slate-400"></i>
+                        <span class="inline-flex items-center text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+                            <i class="fa-solid fa-briefcase text-[9px] mr-1 text-slate-500"></i>
                             <span>${emp.department || 'General'}</span>
                         </span>
                         <span class="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200/80" title="Assigned Shift">
@@ -3633,6 +3638,131 @@ async function loadEmployees() {
 
         grid.innerHTML = html;
     } catch (e) {
+        console.error("Failed to load employees:", e);
+    }
+}
+
+async function openEditStaffModal(empId) {
+    const emp = employeesMap[empId];
+    if (!emp) {
+        showToast("Staff record not found.", "error");
+        return;
+    }
+    const modal = document.getElementById('editStaffModal');
+    if (!modal) return;
+
+    document.getElementById('editStaffEmpId').value = emp.employee_id;
+    document.getElementById('editStaffName').value = emp.name || '';
+    document.getElementById('editStaffDept').value = emp.department || 'General';
+
+    const shiftSel = document.getElementById('editStaffShift');
+    if (shiftSel) {
+        let opts = '<option value="auto">Auto / Flexible (Automatic Arrival Matching)</option>';
+        try {
+            const res = await fetch('/api/shifts');
+            if (res.ok) {
+                const shifts = await res.json();
+                shifts.forEach(s => {
+                    opts += `<option value="${s.id}">${s.name} (${s.start_time} - ${s.end_time})</option>`;
+                });
+            }
+        } catch (e) {}
+        shiftSel.innerHTML = opts;
+        shiftSel.value = emp.assigned_shift_id || 'auto';
+    }
+
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+}
+
+function closeEditStaffModal() {
+    const modal = document.getElementById('editStaffModal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.style.display = 'none';
+    }
+}
+
+async function submitEditStaff(event) {
+    if (event) event.preventDefault();
+    const empId = document.getElementById('editStaffEmpId')?.value.trim();
+    const name = document.getElementById('editStaffName')?.value.trim();
+    const department = document.getElementById('editStaffDept')?.value.trim() || 'General';
+    const assigned_shift_id = document.getElementById('editStaffShift')?.value || 'auto';
+    const btn = document.getElementById('editStaffSubmitBtn');
+
+    if (!empId || !name) {
+        showToast("Full name is required.", "error");
+        return;
+    }
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> <span>Saving...</span>';
+    }
+
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, department, assigned_shift_id })
+        });
+        const data = await res.json();
+        if (res.ok && data.success) {
+            showToast(data.message || "Staff profile updated!", "success");
+            closeEditStaffModal();
+            loadEmployees();
+        } else {
+            showToast(data.detail || "Failed to update staff profile.", "error");
+        }
+    } catch (e) {
+        showToast("Error updating profile: " + e.message, "error");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="fa-solid fa-check"></i> <span>Save Changes</span>';
+        }
+    }
+}
+
+// =========================================================================
+// AUTOMATIC IDLE SESSION TIMEOUT (15 Minutes Inactivity Auto-Logout)
+// =========================================================================
+const IDLE_TIMEOUT_MS = 15 * 60 * 1000;       // 15 minutes
+const IDLE_WARN_MS = 14 * 60 * 1000;          // Warn at 14 minutes
+let _lastActivityTs = Date.now();
+let _idleWarned = false;
+let _lastActivityBumpTs = 0;
+
+function _recordUserActivity() {
+    const now = Date.now();
+    if (now - _lastActivityBumpTs < 5000) return; // Throttle to every 5s
+    _lastActivityBumpTs = now;
+    _lastActivityTs = now;
+    _idleWarned = false;
+}
+
+['mousemove', 'mousedown', 'keydown', 'scroll', 'touchstart'].forEach(evt => {
+    window.addEventListener(evt, _recordUserActivity, { passive: true });
+});
+
+setInterval(() => {
+    if (!currentUser) {
+        _lastActivityTs = Date.now();
+        _idleWarned = false;
+        return;
+    }
+    const idleFor = Date.now() - _lastActivityTs;
+    if (idleFor >= IDLE_TIMEOUT_MS) {
+        _idleWarned = false;
+        _lastActivityTs = Date.now();
+        logout();
+        showToast("Session expired due to 15 minutes of inactivity. Please sign in again.", "error");
+    } else if (idleFor >= IDLE_WARN_MS && !_idleWarned) {
+        _idleWarned = true;
+        showToast("No activity detected — session will expire in 1 minute.", "info");
+    }
+}, 15000);
         console.error("Error loading employees:", e);
     }
 }

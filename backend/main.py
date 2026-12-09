@@ -1380,6 +1380,33 @@ def remove_face(face_id: int):
 
 
 
+@app.put("/api/employees/{employee_id}")
+def update_employee_endpoint(employee_id: str, data: dict, request: Request):
+    """Updates staff profile details (name, department, assigned shift)."""
+    from backend.database import update_employee_profile
+    cid = _resolve_company_id(request)
+    emp_clean = employee_id.strip().upper()
+    name = str(data.get("name", "")).strip()
+    department = str(data.get("department", "General")).strip() or "General"
+    assigned_shift_id = str(data.get("assigned_shift_id", "auto")).strip() or "auto"
+
+    if not name:
+        raise HTTPException(status_code=400, detail="Employee full name is required.")
+
+    ok = update_employee_profile(
+        employee_id=emp_clean,
+        name=name,
+        department=department,
+        assigned_shift_id=assigned_shift_id,
+        company_id=cid,
+    )
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"Employee {emp_clean} not found.")
+
+    EmployeeEmbeddingCache.invalidate(company_id=cid)
+    return {"success": True, "message": f"Profile updated for {name} ({emp_clean})."}
+
+
 @app.delete("/api/employees/{employee_id}")
 
 def remove_employee(employee_id: str, request: Request):
