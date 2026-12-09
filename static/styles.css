@@ -380,7 +380,7 @@ body:not(.theme-dark) [class*="bg-gradient-to-"][class*="from-orange-"],
 
 body:not(.theme-dark) [class*="bg-gradient-to-"][class*="from-orange-"] *,
 
-body:not(.theme-dark) button[class*="bg-orange-"],
+body:not(.theme-dark) button.bg-orange-700,
 
 body:not(.theme-dark) button.bg-blue-600,
 
