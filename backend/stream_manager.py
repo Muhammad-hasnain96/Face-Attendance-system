@@ -82,7 +82,7 @@ class SettingsCache:
                 try:
                     cls._company_settings[cid] = {
                         "cosine_threshold": get_setting("cosine_threshold", "0.36", company_id=cid),
-                        "detector_score_threshold": get_setting("detector_score_threshold", "0.62", company_id=cid),
+                        "detector_score_threshold": get_setting("detector_score_threshold", "0.56", company_id=cid),
                         "cooldown_minutes": get_setting("cooldown_minutes", "30", company_id=cid),
                         "attendance_mode": get_setting("attendance_mode", "entry_exit", company_id=cid),
                         "event_cooldown_minutes": get_setting("event_cooldown_minutes", "3", company_id=cid),
@@ -124,7 +124,7 @@ class CameraStream:
         self.target_h = target_h
         
         # Dedicated thread-isolated FaceEngine per stream to prevent multi-threading DNN corruption
-        det_score = float(SettingsCache.get("detector_score_threshold", "0.62", company_id=self.company_id))
+        det_score = float(SettingsCache.get("detector_score_threshold", "0.56", company_id=self.company_id))
         cos_score = float(SettingsCache.get("cosine_threshold", "0.36", company_id=self.company_id))
         self.face_engine = FaceEngine.create_stream_engine(
             score_threshold=det_score,
@@ -314,9 +314,9 @@ class CameraStream:
                         cov_res = FaceCoveringDetector.analyze(resized_frame, track.bbox)
                         track.update_covering(cov_res)
 
-                    # Process biometric recognition if on detection frame and face meets min size (22px)
+                    # Process biometric recognition if on detection frame and face meets min size (15px)
                     min_face_dim = min(w, h)
-                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 22:
+                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 15:
                         try:
                             # Align & extract 128-d feature from enhanced detection frame
                             aligned_face, feature = self.face_engine.extract_feature(detection_frame, track.face_data)

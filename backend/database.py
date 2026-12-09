@@ -274,7 +274,7 @@ def init_db():
     default_settings = {
         "cosine_threshold": "0.36",
         "cooldown_minutes": "30",
-        "detector_score_threshold": "0.62",
+        "detector_score_threshold": "0.56",
         "attendance_mode": "entry_exit",
         "shift_name": "General Morning Shift",
         "shift_start": "09:00",
@@ -295,10 +295,10 @@ def init_db():
     for k, v in default_settings.items():
         cursor.execute("INSERT OR IGNORE INTO system_settings (key, value, company_id) VALUES (?, ?, 'default-company')", (k, v))
 
-    # Auto-calibrate thresholds so false clothing/wall/shadow detections are eliminated across all tenants
+    # Auto-calibrate thresholds so distant 15px faces pass while jacket/wall/shadow false positives are blocked
     try:
         cursor.execute("UPDATE system_settings SET value = '0.36' WHERE key = 'cosine_threshold' AND (CAST(value AS REAL) < 0.355 OR CAST(value AS REAL) >= 0.38)")
-        cursor.execute("UPDATE system_settings SET value = '0.62' WHERE key = 'detector_score_threshold' AND (CAST(value AS REAL) < 0.60 OR CAST(value AS REAL) >= 0.68)")
+        cursor.execute("UPDATE system_settings SET value = '0.56' WHERE key = 'detector_score_threshold' AND (CAST(value AS REAL) < 0.54 OR CAST(value AS REAL) >= 0.60)")
     except Exception:
         pass
 
