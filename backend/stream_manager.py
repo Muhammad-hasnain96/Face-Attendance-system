@@ -316,7 +316,7 @@ class CameraStream:
 
                     # Process biometric recognition if on detection frame and face meets min size (15px)
                     min_face_dim = min(w, h)
-                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 15:
+                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 24 and getattr(track, "consecutive_misses", 0) == 0:
                         try:
                             # Align & extract 128-d feature from enhanced detection frame
                             aligned_face, feature = self.face_engine.extract_feature(detection_frame, track.face_data)

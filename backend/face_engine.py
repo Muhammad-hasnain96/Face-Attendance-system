@@ -81,8 +81,8 @@ class FaceEngine:
         for f in faces:
             score = float(f[14]) if len(f) > 14 else 0.0
             bx, by, bw, bh = float(f[0]), float(f[1]), float(f[2]), float(f[3])
-            # Face must pass score threshold, have at least 18px dimension, and natural facial aspect ratio (0.45 - 1.65)
-            if score < self.score_threshold or bw < 18 or bh < 18:
+            # Face must pass score threshold, have at least 22px dimension, and natural facial aspect ratio (0.45 - 1.65)
+            if score < self.score_threshold or bw < 22 or bh < 22:
                 continue
             aspect = bw / bh
             if not (0.45 <= aspect <= 1.65):
