@@ -1379,7 +1379,9 @@ async function handleCreateHr(event) {
 
                 username: username,
 
-                password: password
+                password: password,
+
+                company_id: superAdminActiveTenantId || undefined
 
             })
 
@@ -1403,6 +1405,8 @@ async function handleCreateHr(event) {
 
                 errBox.classList.remove('hidden');
 
+                errBox.style.display = 'block';
+
             }
 
         }
@@ -1414,6 +1418,8 @@ async function handleCreateHr(event) {
             errBox.innerText = "Network error: " + e.message;
 
             errBox.classList.remove('hidden');
+
+            errBox.style.display = 'block';
 
         }
 
@@ -1457,21 +1463,26 @@ async function loadSystemUsers() {
 
             let roleBadge = '';
 
-            if (u.role === 'admin') {
+            if (u.role === 'admin' || u.role === 'super_admin') {
 
                 roleBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-orange-50 text-orange-600 border border-orange-200">Super Admin</span>`;
 
+            } else if (u.role === 'company_admin') {
+
+                roleBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-blue-50 text-blue-700 border border-blue-200">Company Admin</span>`;
+
             } else if (u.role === 'hr') {
 
-                roleBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">HR Manager</span>`;
+                roleBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">HR Manager</span>`;
 
             } else {
 
-                roleBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">Staff Employee</span>`;
+                roleBadge = `<span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-50 text-cyan-700 border border-cyan-200">Staff Employee</span>`;
 
             }
 
-            const canDelete = u.username.toLowerCase() !== 'admin';
+            const isSelf = currentUser && currentUser.username && currentUser.username.toLowerCase() === u.username.toLowerCase();
+            const canDelete = u.username.toLowerCase() !== 'admin' && u.role !== 'super_admin' && !isSelf;
 
             html += `
 
@@ -1786,6 +1797,9 @@ function switchTab(tabId) {
     } else if (tabId === 'settings') {
 
         loadSettings();
+        if (currentUser && ['admin', 'super_admin', 'company_admin'].includes(currentUser.role)) {
+            loadSystemUsers();
+        }
 
     }
 

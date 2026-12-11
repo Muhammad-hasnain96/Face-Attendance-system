@@ -258,7 +258,7 @@ def change_user_password(user_id: int, current_pass: str, new_pass: str) -> Tupl
 
 # --- User & Account Management (Admin & HR operations) ---
 
-def create_user(username: str, password: str, role: str = "hr", full_name: str = "", employee_id: Optional[str] = None) -> Tuple[bool, str, Optional[int]]:
+def create_user(username: str, password: str, role: str = "hr", full_name: str = "", employee_id: Optional[str] = None, company_id: Optional[str] = "default-company") -> Tuple[bool, str, Optional[int]]:
     """Creates a new user (HR or Employee) with hashed credentials."""
     username = username.strip().lower()
     if not username:
@@ -288,11 +288,12 @@ def create_user(username: str, password: str, role: str = "hr", full_name: str =
 
     p_hash, salt = hash_password(password)
     clean_emp_id = employee_id.strip().upper() if employee_id else None
+    clean_cid = (company_id or "default-company").strip()
 
     cursor.execute("""
-    INSERT INTO users (username, password_hash, salt, role, full_name, employee_id)
-    VALUES (?, ?, ?, ?, ?, ?)
-    """, (username, p_hash, salt, role, full_name or username.title(), clean_emp_id))
+    INSERT INTO users (username, password_hash, salt, role, full_name, employee_id, company_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    """, (username, p_hash, salt, role, full_name or username.title(), clean_emp_id, clean_cid))
     conn.commit()
     new_id = cursor.lastrowid
     conn.close()
@@ -356,23 +357,32 @@ def set_employee_credentials(employee_id: str, username: str, password: str, ful
         return True, f"Portal access created for Employee {employee_id} ({username})."
 
 
-def list_users(role_filter: Optional[str] = None) -> List[Dict[str, Any]]:
+def list_users(role_filter: Optional[str] = None, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Returns list of users without revealing password hashes."""
     conn = get_connection()
     cursor = conn.cursor()
 
     query = """
-    SELECT u.id, u.username, u.role, u.full_name, u.employee_id, u.created_at,
+    SELECT u.id, u.username, u.role, u.full_name, u.employee_id, u.company_id, u.created_at,
            e.department, e.photo_path
     FROM users u
-    LEFT JOIN employees e ON u.employee_id = e.employee_id
+    LEFT JOIN employees e
+      ON u.employee_id = e.employee_id
+     AND COALESCE(u.company_id, 'default-company') = COALESCE(e.company_id, 'default-company')
     """
+    where_clauses = []
     params = []
     if role_filter:
-        query += " WHERE u.role = ?"
+        where_clauses.append("u.role = ?")
         params.append(role_filter)
+    if company_id:
+        where_clauses.append("u.company_id = ?")
+        params.append(company_id)
 
-    query += " ORDER BY CASE u.role WHEN 'admin' THEN 1 WHEN 'hr' THEN 2 ELSE 3 END, u.id ASC"
+    if where_clauses:
+        query += " WHERE " + " AND ".join(where_clauses)
+
+    query += " ORDER BY CASE u.role WHEN 'super_admin' THEN 1 WHEN 'admin' THEN 1 WHEN 'company_admin' THEN 2 WHEN 'hr' THEN 3 ELSE 4 END, u.id ASC"
 
     cursor.execute(query, params)
     rows = cursor.fetchall()
@@ -380,20 +390,24 @@ def list_users(role_filter: Optional[str] = None) -> List[Dict[str, Any]]:
     return [dict(r) for r in rows]
 
 
-def delete_user(user_id: int) -> Tuple[bool, str]:
-    """Deletes a user account. Cannot delete primary admin."""
+def delete_user(user_id: int, company_id: Optional[str] = None) -> Tuple[bool, str]:
+    """Deletes a user account. Cannot delete primary admin or users outside the tenant."""
     conn = get_connection()
     cursor = conn.cursor()
-    cursor.execute("SELECT username, role FROM users WHERE id = ?", (user_id,))
+    cursor.execute("SELECT username, role, company_id FROM users WHERE id = ?", (user_id,))
     user = cursor.fetchone()
 
     if not user:
         conn.close()
         return False, "User not found."
 
-    if user["username"].lower() == "admin":
+    if user["username"].lower() == "admin" or user["role"] == "super_admin":
         conn.close()
         return False, "Cannot delete the primary administrator account."
+
+    if company_id and user["company_id"] != company_id:
+        conn.close()
+        return False, "Access denied: user belongs to a different company."
 
     cursor.execute("DELETE FROM user_sessions WHERE user_id = ?", (user_id,))
     cursor.execute("DELETE FROM users WHERE id = ?", (user_id,))

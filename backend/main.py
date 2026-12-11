@@ -712,10 +712,12 @@ def get_system_users(request: Request):
 
     session = _get_session_from_request(request)
 
-    if not session or session.get("role") != "admin":
+    if not session or session.get("role") not in ["admin", "super_admin", "company_admin"]:
 
         raise HTTPException(status_code=403, detail="Only System Administrators can manage system accounts.")
 
+    if session.get("role") == "company_admin":
+        return list_users(company_id=_resolve_company_id(request))
     return list_users()
 
 
@@ -728,7 +730,7 @@ def create_hr_account(data: dict, request: Request):
 
     session = _get_session_from_request(request)
 
-    if not session or session.get("role") != "admin":
+    if not session or session.get("role") not in ["admin", "super_admin", "company_admin"]:
 
         raise HTTPException(status_code=403, detail="Only System Administrators can create HR accounts.")
 
@@ -740,9 +742,9 @@ def create_hr_account(data: dict, request: Request):
 
     full_name = data.get("full_name", "").strip() or f"HR Manager ({username})"
 
+    cid = _resolve_company_id(request, override_company_id=data.get("company_id"))
 
-
-    success, msg, user_id = create_user(username, password, role="hr", full_name=full_name)
+    success, msg, user_id = create_user(username, password, role="hr", full_name=full_name, company_id=cid)
 
     if not success:
 
@@ -760,7 +762,7 @@ def set_employee_account(data: dict, request: Request):
 
     session = _get_session_from_request(request)
 
-    if not session or session.get("role") not in ["admin", "hr"]:
+    if not session or session.get("role") not in ["admin", "super_admin", "company_admin", "hr"]:
 
         raise HTTPException(status_code=403, detail="Only Administrators and HR can assign employee credentials.")
 
@@ -782,7 +784,8 @@ def set_employee_account(data: dict, request: Request):
 
 
 
-    success, msg = set_employee_credentials(employee_id, username, password, full_name)
+    cid = _resolve_company_id(request)
+    success, msg = set_employee_credentials(employee_id, username, password, full_name, company_id=cid)
 
     if not success:
 
@@ -800,13 +803,15 @@ def delete_system_user(user_id: int, request: Request):
 
     session = _get_session_from_request(request)
 
-    if not session or session.get("role") != "admin":
+    if not session or session.get("role") not in ["admin", "super_admin", "company_admin"]:
 
         raise HTTPException(status_code=403, detail="Only System Administrators can delete accounts.")
 
+    if session.get("user_id") == user_id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own active account.")
 
-
-    success, msg = delete_user(user_id)
+    scope_cid = _resolve_company_id(request) if session.get("role") == "company_admin" else None
+    success, msg = delete_user(user_id, company_id=scope_cid)
 
     if not success:
 
