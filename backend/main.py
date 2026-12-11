@@ -742,9 +742,11 @@ def create_hr_account(data: dict, request: Request):
 
     full_name = data.get("full_name", "").strip() or f"HR Manager ({username})"
 
+    email = (data.get("email") or "").strip().lower() or None
+
     cid = _resolve_company_id(request, override_company_id=data.get("company_id"))
 
-    success, msg, user_id = create_user(username, password, role="hr", full_name=full_name, company_id=cid)
+    success, msg, user_id = create_user(username, password, role="hr", full_name=full_name, company_id=cid, email=email)
 
     if not success:
 

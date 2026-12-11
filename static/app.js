@@ -1361,6 +1361,8 @@ async function handleCreateHr(event) {
 
     const username = document.getElementById('hrUsername').value.trim();
 
+    const email = document.getElementById('hrEmail')?.value.trim() || '';
+
     const password = document.getElementById('hrPassword').value;
 
     const errBox = document.getElementById('hrModalError');
@@ -1378,6 +1380,8 @@ async function handleCreateHr(event) {
                 full_name: fullName,
 
                 username: username,
+
+                email: email,
 
                 password: password,
 
@@ -1488,7 +1492,7 @@ async function loadSystemUsers() {
 
                 <tr class="hover:bg-slate-900/50 transition">
 
-                    <td class="py-3 px-3 font-mono font-bold text-white">${u.username}</td>
+                    <td class="py-3 px-3 font-mono font-bold text-white">${u.username}${u.email ? `<div class="text-[10px] font-normal text-slate-400">${u.email}</div>` : ''}</td>
 
                     <td class="py-3 px-3">${roleBadge}</td>
 

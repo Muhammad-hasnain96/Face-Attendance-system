@@ -90,6 +90,11 @@ def init_auth_tables():
     except Exception:
         pass
 
+    try:
+        cursor.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT NULL")
+    except Exception:
+        pass
+
     conn.commit()
     conn.close()
 
@@ -258,9 +263,10 @@ def change_user_password(user_id: int, current_pass: str, new_pass: str) -> Tupl
 
 # --- User & Account Management (Admin & HR operations) ---
 
-def create_user(username: str, password: str, role: str = "hr", full_name: str = "", employee_id: Optional[str] = None, company_id: Optional[str] = "default-company") -> Tuple[bool, str, Optional[int]]:
+def create_user(username: str, password: str, role: str = "hr", full_name: str = "", employee_id: Optional[str] = None, company_id: Optional[str] = "default-company", email: Optional[str] = None) -> Tuple[bool, str, Optional[int]]:
     """Creates a new user (HR or Employee) with hashed credentials."""
     username = username.strip().lower()
+    clean_email = (email or "").strip().lower() or None
     if not username:
         return False, "Username is required.", None
     if len(password) < 6:
@@ -278,6 +284,14 @@ def create_user(username: str, password: str, role: str = "hr", full_name: str =
         conn.close()
         return False, f"Username '{username}' is already in use.", None
 
+    # Check if email is already used by another account
+    if clean_email:
+        cursor.execute("SELECT id, username FROM users WHERE LOWER(email) = ?", (clean_email,))
+        existing_em = cursor.fetchone()
+        if existing_em:
+            conn.close()
+            return False, f"Email '{clean_email}' is already registered to account '{existing_em['username']}'.", None
+
     # If employee_id is specified, check if this employee already has an account
     if employee_id:
         cursor.execute("SELECT id, username FROM users WHERE employee_id = ?", (employee_id.strip().upper(),))
@@ -291,9 +305,9 @@ def create_user(username: str, password: str, role: str = "hr", full_name: str =
     clean_cid = (company_id or "default-company").strip()
 
     cursor.execute("""
-    INSERT INTO users (username, password_hash, salt, role, full_name, employee_id, company_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (username, p_hash, salt, role, full_name or username.title(), clean_emp_id, clean_cid))
+    INSERT INTO users (username, password_hash, salt, role, full_name, employee_id, company_id, email)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    """, (username, p_hash, salt, role, full_name or username.title(), clean_emp_id, clean_cid, clean_email))
     conn.commit()
     new_id = cursor.lastrowid
     conn.close()
@@ -363,7 +377,7 @@ def list_users(role_filter: Optional[str] = None, company_id: Optional[str] = No
     cursor = conn.cursor()
 
     query = """
-    SELECT u.id, u.username, u.role, u.full_name, u.employee_id, u.company_id, u.created_at,
+    SELECT u.id, u.username, u.role, u.full_name, u.employee_id, u.company_id, u.email, u.created_at,
            e.department, e.photo_path
     FROM users u
     LEFT JOIN employees e
@@ -464,7 +478,7 @@ def create_company_admin_user(company_id: str, username: str, password: str, ful
 
 
 def find_user_for_password_reset(identifier: str) -> Tuple[Optional[Dict[str, Any]], str]:
-    """Finds a user by username or registered company contact_email. Returns (user_dict, target_email)."""
+    """Finds a user by username, personal email (users.email), or registered company contact_email. Returns (user_dict, target_email)."""
     ident = (identifier or "").strip().lower()
     if not ident:
         return None, ""
@@ -472,20 +486,21 @@ def find_user_for_password_reset(identifier: str) -> Tuple[Optional[Dict[str, An
     conn = get_connection()
     cursor = conn.cursor()
 
-    # 1. Try matching by exact username
+    # 1. Try matching by exact username OR personal user email
     cursor.execute("""
-        SELECT u.id, u.username, u.role, u.company_id, c.contact_email
+        SELECT u.id, u.username, u.role, u.company_id, u.email AS user_email, c.contact_email
         FROM users u
         LEFT JOIN companies c ON u.company_id = c.id
         WHERE LOWER(u.username) = ?
+           OR (u.email IS NOT NULL AND LOWER(u.email) = ?)
         LIMIT 1
-    """, (ident,))
+    """, (ident, ident))
     row = cursor.fetchone()
 
-    # 2. If not found and looks like an email, match by company contact_email (prioritizing company_admin/admin)
+    # 2. If not found and looks like an email, fallback to company contact_email (prioritizing company_admin/admin)
     if not row and "@" in ident:
         cursor.execute("""
-            SELECT u.id, u.username, u.role, u.company_id, c.contact_email
+            SELECT u.id, u.username, u.role, u.company_id, u.email AS user_email, c.contact_email
             FROM users u
             INNER JOIN companies c ON u.company_id = c.id
             WHERE LOWER(c.contact_email) = ?
@@ -499,7 +514,8 @@ def find_user_for_password_reset(identifier: str) -> Tuple[Optional[Dict[str, An
         return None, ""
 
     user_dict = dict(row)
-    target_email = (user_dict.get("contact_email") or "").strip()
+    # Prefer user's personal email; fallback to company contact_email only if user has no personal email
+    target_email = (user_dict.get("user_email") or "").strip() or (user_dict.get("contact_email") or "").strip()
     if not target_email and "@" in ident:
         target_email = ident
     return user_dict, target_email
