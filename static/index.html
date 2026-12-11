@@ -21,7 +21,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="/static/styles.css?v=3.7.2">
+    <link rel="stylesheet" href="/static/styles.css?v=3.7.3">
 
     <!-- Prevent landing-page flash when an authenticated session is refreshing -->
     <script>
@@ -1272,6 +1272,12 @@
                                     </span>
                                     <span class="nav-label flex-1 font-semibold text-xs tracking-tight truncate">Attendance Log</span>
                                 </button>
+                                <button onclick="switchTab('working-hours')" id="nav-working-hours" class="nav-item w-full flex items-center px-3.5 py-2.5 rounded-xl text-left transition-all">
+                                    <span class="nav-icon-box w-5 h-5 flex items-center justify-center shrink-0 mr-3 text-slate-400 transition-colors">
+                                        <i class="fa-solid fa-business-time text-sm"></i>
+                                    </span>
+                                    <span class="nav-label flex-1 font-semibold text-xs tracking-tight truncate">Working Hours</span>
+                                </button>
                                 <button onclick="switchTab('absent')" id="nav-absent" class="nav-item w-full flex items-center px-3.5 py-2.5 rounded-xl text-left transition-all">
                                     <span class="nav-icon-box w-5 h-5 flex items-center justify-center shrink-0 mr-3 text-slate-400 transition-colors">
                                         <i class="fa-solid fa-user-xmark text-sm"></i>
@@ -2269,6 +2275,137 @@
                                     <td colspan="7" class="text-center py-12 text-slate-500">
                                         <i class="fa-solid fa-spinner fa-spin text-orange-500 text-2xl mb-2"></i>
                                         <p>Loading absent staff records...</p>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- TAB: WORKING HOURS & TIMESHEET ANALYTICS -->
+            <section id="tab-working-hours" class="tab-content hidden space-y-5 pb-16">
+                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900 dark:text-white flex items-center space-x-2">
+                            <i class="fa-solid fa-business-time text-orange-500"></i>
+                            <span>Employee Working Hours</span>
+                            <span id="whModeBadge" class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200/80">Daily View</span>
+                        </h3>
+                        <p class="text-xs text-slate-500 mt-0.5">Net hours worked per employee across all check-in/check-out sessions, breaks &amp; overtime (independent of Early Exit tags).</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <div id="whPresetGroup" class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+                            <button type="button" onclick="setWorkingHoursPreset('today')" id="whPresetToday" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-500 text-white shadow-sm transition">Today</button>
+                            <button type="button" onclick="setWorkingHoursPreset('yesterday')" id="whPresetYesterday" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">Yesterday</button>
+                            <button type="button" onclick="setWorkingHoursPreset('week')" id="whPresetWeek" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">Last 7 Days</button>
+                            <button type="button" onclick="setWorkingHoursPreset('month')" id="whPresetMonth" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">This Month</button>
+                        </div>
+                        <button type="button" onclick="exportWorkingHoursCSV()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5 shrink-0">
+                            <i class="fa-solid fa-file-csv"></i>
+                            <span>Export CSV</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Filters Bar -->
+                <div class="saas-card p-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Start Date</label>
+                            <input type="date" id="whStartDate" onchange="onWorkingHoursDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">End Date</label>
+                            <input type="date" id="whEndDate" onchange="onWorkingHoursDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Search Staff</label>
+                            <div class="relative">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400"></i>
+                                <input type="text" id="whSearchInput" oninput="debounceLoadWorkingHours()" placeholder="Name, ID or dept..." class="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Shift</label>
+                            <select id="whShiftFilter" onchange="loadWorkingHours()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                                <option value="">All Shifts</option>
+                            </select>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button type="button" onclick="loadWorkingHours()" class="flex-1 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold shadow-sm transition flex items-center justify-center space-x-1.5">
+                                <i class="fa-solid fa-rotate"></i>
+                                <span>Refresh</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- KPI Summary Cards -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="saas-card p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Staff With Hours</p>
+                            <p id="whKpiStaff" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0</p>
+                            <p id="whKpiActiveSub" class="text-[11px] text-emerald-600 mt-0.5 font-medium">0 Active On-Site</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center">
+                            <i class="fa-solid fa-users text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="saas-card p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Hours Logged</p>
+                            <p id="whKpiTotalHours" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0h 0m</p>
+                            <p id="whKpiTotalSub" class="text-[11px] text-slate-500 mt-0.5">0.00 hrs decimal</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 border border-blue-200/80 flex items-center justify-center">
+                            <i class="fa-solid fa-clock text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="saas-card p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Avg Hours / Staff</p>
+                            <p id="whKpiAvgHours" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0h 0m</p>
+                            <p id="whKpiFullDaysSub" class="text-[11px] text-slate-500 mt-0.5">0 Full Days • 0 Half</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200/80 flex items-center justify-center">
+                            <i class="fa-solid fa-chart-simple text-lg"></i>
+                        </div>
+                    </div>
+                    <div class="saas-card p-4 flex items-center justify-between">
+                        <div>
+                            <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Overtime &amp; Early Exits</p>
+                            <p id="whKpiOvertime" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">+0.0h</p>
+                            <p id="whKpiEarlySub" class="text-[11px] text-amber-600 mt-0.5 font-medium">0 Early Exits</p>
+                        </div>
+                        <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center">
+                            <i class="fa-solid fa-stopwatch text-lg"></i>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Working Hours Table -->
+                <div class="saas-card overflow-hidden">
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-slate-700 dark:text-slate-300">
+                            <thead class="bg-slate-50 dark:bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                                <tr>
+                                    <th scope="col" class="px-5 py-3.5 min-w-[200px]">Employee</th>
+                                    <th scope="col" class="px-4 py-3.5">Shift</th>
+                                    <th scope="col" class="px-4 py-3.5" id="whColInHeader">First In</th>
+                                    <th scope="col" class="px-4 py-3.5" id="whColOutHeader">Last Out</th>
+                                    <th scope="col" class="px-4 py-3.5">Sessions &amp; Breaks</th>
+                                    <th scope="col" class="px-5 py-3.5 min-w-[220px]">Net Working Hours</th>
+                                    <th scope="col" class="px-4 py-3.5">Status</th>
+                                    <th scope="col" class="px-4 py-3.5 text-right">Breakdown</th>
+                                </tr>
+                            </thead>
+                            <tbody id="workingHoursTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                                <tr>
+                                    <td colspan="8" class="text-center py-12 text-slate-500">
+                                        <i class="fa-solid fa-spinner fa-spin text-orange-500 text-2xl mb-2"></i>
+                                        <p>Calculating employee working hours...</p>
                                     </td>
                                 </tr>
                             </tbody>
@@ -4469,7 +4606,7 @@
     <!-- Toast Notification container -->
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
-    <script src="/static/app.js?v=3.9.9"></script>
+    <script src="/static/app.js?v=4.0.1"></script>
 </body>
 
 </html>

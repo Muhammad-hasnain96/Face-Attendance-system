@@ -368,8 +368,8 @@ function routeByRole(user) {
         if (companyNav) companyNav.classList.remove('hidden');
         if (enrollBtn) enrollBtn.classList.remove('hidden');
         const tenantAllowed = user.role === 'hr'
-            ? ['dashboard', 'cameras', 'attendance', 'absent', 'events', 'unknown', 'employees']
-            : ['dashboard', 'cameras', 'attendance', 'absent', 'events', 'unknown', 'employees', 'settings'];
+            ? ['dashboard', 'cameras', 'attendance', 'working-hours', 'absent', 'events', 'unknown', 'employees']
+            : ['dashboard', 'cameras', 'attendance', 'working-hours', 'absent', 'events', 'unknown', 'employees', 'settings'];
         switchTab(tenantAllowed.includes(savedTab) ? savedTab : 'dashboard');
     }
 }
@@ -1761,6 +1761,10 @@ function switchTab(tabId) {
         loadAttendanceLogs();
     loadShiftsFleet();
     fetch('/api/shift').then(r => r.json()).then(s => { const b = document.getElementById('attLedgerShiftInfo'); if (b) b.innerText = `${s.shift_start} - ${s.shift_end} (${s.grace_minutes}m Grace)`; }).catch(() => {});
+
+    } else if (tabId === 'working-hours') {
+
+        initWorkingHoursTab();
 
     } else if (tabId === 'absent') {
 
@@ -8099,6 +8103,305 @@ function clearSidebarSearch() {
         input.focus();
     }
     filterSidebarNav('');
+}
+
+// =========================================================================
+// WORKING HOURS & TIMESHEET ANALYTICS TAB
+// =========================================================================
+
+let whSearchTimer = null;
+let whExpandedRows = new Set();
+
+function escapeWhHtml(val) {
+    return String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function getPktDateString(offsetDays = 0) {
+    const now = new Date();
+    const pktMs = now.getTime() + (now.getTimezoneOffset() * 60000) + (5 * 3600000) + (offsetDays * 86400000);
+    return new Date(pktMs).toISOString().slice(0, 10);
+}
+
+function highlightWhPreset(activeId) {
+    ['whPresetToday', 'whPresetYesterday', 'whPresetWeek', 'whPresetMonth'].forEach(id => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        if (id === activeId) {
+            btn.className = 'wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-500 text-white shadow-sm transition';
+        } else {
+            btn.className = 'wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition';
+        }
+    });
+}
+
+async function loadWorkingHoursShiftsFilter() {
+    const sel = document.getElementById('whShiftFilter');
+    if (!sel) return;
+    const prev = sel.value;
+    try {
+        const res = await fetch('/api/shifts');
+        if (!res.ok) return;
+        const shifts = await res.json();
+        let html = '<option value="">All Shifts</option>';
+        if (Array.isArray(shifts)) {
+            shifts.forEach(s => {
+                html += `<option value="${escapeWhHtml(s.id)}">${escapeWhHtml(s.name)} (${escapeWhHtml(s.start_time)} - ${escapeWhHtml(s.end_time)})</option>`;
+            });
+        }
+        sel.innerHTML = html;
+        if (prev) sel.value = prev;
+    } catch (e) {
+        console.warn('Could not load shifts for Working Hours:', e);
+    }
+}
+
+function initWorkingHoursTab() {
+    const sInput = document.getElementById('whStartDate');
+    const eInput = document.getElementById('whEndDate');
+    loadWorkingHoursShiftsFilter();
+    if (sInput && eInput && (!sInput.value || !eInput.value)) {
+        setWorkingHoursPreset('today');
+    } else {
+        loadWorkingHours();
+    }
+}
+
+function setWorkingHoursPreset(preset) {
+    const sInput = document.getElementById('whStartDate');
+    const eInput = document.getElementById('whEndDate');
+    if (!sInput || !eInput) return;
+
+    const today = getPktDateString(0);
+    if (preset === 'today') {
+        sInput.value = today;
+        eInput.value = today;
+        highlightWhPreset('whPresetToday');
+    } else if (preset === 'yesterday') {
+        const yest = getPktDateString(-1);
+        sInput.value = yest;
+        eInput.value = yest;
+        highlightWhPreset('whPresetYesterday');
+    } else if (preset === 'week') {
+        sInput.value = getPktDateString(-6);
+        eInput.value = today;
+        highlightWhPreset('whPresetWeek');
+    } else if (preset === 'month') {
+        sInput.value = today.slice(0, 8) + '01';
+        eInput.value = today;
+        highlightWhPreset('whPresetMonth');
+    }
+    loadWorkingHours();
+}
+
+function onWorkingHoursDateChange() {
+    highlightWhPreset('');
+    loadWorkingHours();
+}
+
+function debounceLoadWorkingHours() {
+    clearTimeout(whSearchTimer);
+    whSearchTimer = setTimeout(() => loadWorkingHours(), 250);
+}
+
+function toggleWorkingHoursRow(empId) {
+    const detailRow = document.getElementById(`wh-detail-${empId}`);
+    const icon = document.getElementById(`wh-chevron-${empId}`);
+    if (!detailRow) return;
+    const isHidden = detailRow.classList.contains('hidden');
+    detailRow.classList.toggle('hidden', !isHidden);
+    if (icon) {
+        icon.classList.toggle('rotate-180', isHidden);
+    }
+    if (isHidden) whExpandedRows.add(empId);
+    else whExpandedRows.delete(empId);
+}
+
+async function loadWorkingHours() {
+    const tbody = document.getElementById('workingHoursTableBody');
+    if (!tbody) return;
+
+    const startDate = document.getElementById('whStartDate')?.value || getPktDateString(0);
+    const endDate = document.getElementById('whEndDate')?.value || startDate;
+    const search = document.getElementById('whSearchInput')?.value.trim() || '';
+    const shift = document.getElementById('whShiftFilter')?.value || '';
+
+    const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
+    if (search) params.set('search', search);
+    if (shift) params.set('shift', shift);
+
+    try {
+        const res = await fetch(`/api/working-hours?${params.toString()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        const summary = data.summary || {};
+        const employees = data.employees || [];
+        const isDaily = summary.mode === 'daily';
+
+        const modeBadge = document.getElementById('whModeBadge');
+        if (modeBadge) {
+            modeBadge.innerText = isDaily ? `Daily (${summary.start_date})` : `${summary.days_in_range} Days (${summary.start_date} → ${summary.end_date})`;
+        }
+
+        const inHdr = document.getElementById('whColInHeader');
+        const outHdr = document.getElementById('whColOutHeader');
+        if (inHdr) inHdr.innerText = isDaily ? 'First In' : 'Days Worked';
+        if (outHdr) outHdr.innerText = isDaily ? 'Last Out' : 'Last Active';
+
+        const kpiStaff = document.getElementById('whKpiStaff');
+        const kpiActive = document.getElementById('whKpiActiveSub');
+        const kpiTotal = document.getElementById('whKpiTotalHours');
+        const kpiTotalSub = document.getElementById('whKpiTotalSub');
+        const kpiAvg = document.getElementById('whKpiAvgHours');
+        const kpiFull = document.getElementById('whKpiFullDaysSub');
+        const kpiOt = document.getElementById('whKpiOvertime');
+        const kpiEarly = document.getElementById('whKpiEarlySub');
+
+        if (kpiStaff) kpiStaff.innerText = `${summary.staff_with_hours || 0} / ${summary.total_staff_enrolled || 0}`;
+        if (kpiActive) kpiActive.innerText = `${summary.active_onsite_count || 0} Active On-Site`;
+        if (kpiTotal) kpiTotal.innerText = summary.total_hours_formatted || '0h 0m';
+        if (kpiTotalSub) kpiTotalSub.innerText = `${summary.total_hours || 0} hrs decimal`;
+        if (kpiAvg) kpiAvg.innerText = summary.avg_hours_formatted || '0h 0m';
+        if (kpiFull) kpiFull.innerText = `${summary.full_day_count || 0} Full • ${summary.half_day_count || 0} Half • ${summary.short_count || 0} Short`;
+        if (kpiOt) kpiOt.innerText = `+${summary.total_overtime_hours || 0}h`;
+        if (kpiEarly) kpiEarly.innerText = `${summary.early_exit_count || 0} Early Exits`;
+
+        if (employees.length === 0) {
+            tbody.innerHTML = `
+                <tr>
+                    <td colspan="8" class="text-center py-14 text-slate-500">
+                        <i class="fa-solid fa-business-time text-3xl mb-2 text-slate-400"></i>
+                        <p class="font-medium">No working hours recorded for the selected period.</p>
+                    </td>
+                </tr>
+            `;
+            return;
+        }
+
+        let html = '';
+        employees.forEach(emp => {
+            const safeId = escapeWhHtml(emp.employee_id);
+            const domId = String(emp.employee_id).replace(/[^a-zA-Z0-9_-]/g, '_');
+            const pct = emp.required_hours > 0 ? Math.min(100, Math.round((emp.total_hours / emp.required_hours) * 100)) : 0;
+            const barColor = pct >= 100 ? 'bg-emerald-500' : (pct >= 50 ? 'bg-orange-500' : 'bg-rose-500');
+
+            let statusPill = '';
+            if (emp.is_currently_in) {
+                statusPill = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse mr-1"></span>Active On-Site</span>`;
+            } else if (emp.work_day_status === 'Full Day') {
+                statusPill = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Full Day</span>`;
+            } else if (emp.work_day_status === 'Half Day') {
+                statusPill = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Half Day</span>`;
+            } else {
+                statusPill = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Short Hours</span>`;
+            }
+
+            const earlyTag = emp.early_exit_info
+                ? `<div class="mt-1"><span class="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold bg-orange-50 text-orange-700 border border-orange-200"><i class="fa-solid fa-door-open mr-1"></i>${escapeWhHtml(emp.early_exit_info)}</span></div>`
+                : '';
+
+            const otOrDef = emp.overtime_hours > 0
+                ? `<span class="text-[10px] text-emerald-600 font-mono font-bold">+${emp.overtime_hours}h OT</span>`
+                : (emp.deficit_hours > 0 ? `<span class="text-[10px] text-slate-400 font-mono">-${emp.deficit_hours}h vs ${emp.required_hours}h</span>` : `<span class="text-[10px] text-emerald-600 font-mono">Target Met</span>`);
+
+            const isExpanded = whExpandedRows.has(domId);
+
+            // Build breakdown cards (sessions for daily, day-by-day for range)
+            let detailHtml = '';
+            (emp.daily_records || []).forEach(dr => {
+                const sessBadges = (dr.sessions || []).map((s, idx) =>
+                    `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300">
+                        <span class="text-orange-600 font-bold mr-1.5">S${idx + 1}:</span> ${escapeWhHtml(s.in_time)} → ${escapeWhHtml(s.out_time)} <span class="ml-1.5 text-slate-500">(${s.duration_hours}h)</span>
+                    </span>`
+                ).join('');
+                const activeBadge = dr.is_currently_in
+                    ? `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-mono text-emerald-700">Live session in progress</span>`
+                    : '';
+
+                detailHtml += `
+                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                        <div class="flex items-center space-x-3">
+                            <span class="font-mono font-bold text-xs text-slate-800 dark:text-slate-200">${escapeWhHtml(dr.date)}</span>
+                            <span class="text-[11px] text-slate-500 font-mono">In: <strong class="text-emerald-600">${escapeWhHtml(dr.first_in)}</strong> • Out: <strong class="text-rose-600">${escapeWhHtml(dr.last_out)}</strong></span>
+                            <span class="text-[11px] font-bold text-orange-600 font-mono">${escapeWhHtml(dr.total_hours_formatted)} (${dr.total_hours}h)</span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">${sessBadges}${activeBadge}</div>
+                    </div>
+                `;
+            });
+
+            html += `
+                <tr class="hover:bg-orange-50/40 dark:hover:bg-slate-800/40 transition cursor-pointer" onclick="toggleWorkingHoursRow('${domId}')">
+                    <td class="px-5 py-3.5">
+                        <div class="flex items-center space-x-2.5">
+                            <div class="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">
+                                ${escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase())}
+                            </div>
+                            <div>
+                                <div class="font-bold text-slate-900 dark:text-white">${escapeWhHtml(emp.name)}</div>
+                                <div class="text-[10px] font-mono text-orange-600">${safeId} • <span class="text-slate-500">${escapeWhHtml(emp.department || 'General')}</span></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="px-4 py-3.5">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">${escapeWhHtml(emp.shift_name || 'General Shift')}</span>
+                    </td>
+                    <td class="px-4 py-3.5 font-mono font-bold text-emerald-600">${escapeWhHtml(emp.first_in)}</td>
+                    <td class="px-4 py-3.5 font-mono font-bold text-rose-600">${escapeWhHtml(emp.last_out)}</td>
+                    <td class="px-4 py-3.5 font-mono">
+                        <div class="text-slate-800 dark:text-slate-200 font-semibold">${emp.completed_sessions} ${emp.completed_sessions === 1 ? 'session' : 'sessions'}</div>
+                        <div class="text-[10px] text-amber-600">${emp.break_minutes}m break</div>
+                    </td>
+                    <td class="px-5 py-3.5">
+                        <div class="flex items-center justify-between mb-1">
+                            <span class="font-mono font-bold text-slate-900 dark:text-white">${escapeWhHtml(emp.total_hours_formatted)} <span class="text-[10px] text-slate-500 font-normal">(${emp.total_hours}h)</span></span>
+                            ${otOrDef}
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full ${barColor} rounded-full transition-all" style="width: ${pct}%"></div>
+                        </div>
+                    </td>
+                    <td class="px-4 py-3.5">
+                        ${statusPill}
+                        ${earlyTag}
+                    </td>
+                    <td class="px-4 py-3.5 text-right">
+                        <button type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center space-x-1 transition">
+                            <span>Details</span>
+                            <i id="wh-chevron-${domId}" class="fa-solid fa-chevron-down text-[9px] transition-transform ${isExpanded ? 'rotate-180' : ''}"></i>
+                        </button>
+                    </td>
+                </tr>
+                <tr id="wh-detail-${domId}" class="${isExpanded ? '' : 'hidden'} bg-slate-50/70 dark:bg-slate-950/40">
+                    <td colspan="8" class="px-5 py-3 space-y-2">${detailHtml}</td>
+                </tr>
+            `;
+        });
+
+        tbody.innerHTML = html;
+    } catch (e) {
+        console.error('Error loading working hours:', e);
+        tbody.innerHTML = `
+            <tr>
+                <td colspan="8" class="text-center py-10 text-rose-500">Failed to load working hours: ${escapeWhHtml(e.message)}</td>
+            </tr>
+        `;
+    }
+}
+
+function exportWorkingHoursCSV() {
+    const startDate = document.getElementById('whStartDate')?.value || getPktDateString(0);
+    const endDate = document.getElementById('whEndDate')?.value || startDate;
+    const search = document.getElementById('whSearchInput')?.value.trim() || '';
+    const shift = document.getElementById('whShiftFilter')?.value || '';
+    const params = new URLSearchParams({ start_date: startDate, end_date: endDate });
+    if (search) params.set('search', search);
+    if (shift) params.set('shift', shift);
+    window.location.href = `/api/working-hours/export?${params.toString()}`;
 }
 
 document.addEventListener('DOMContentLoaded', function() {

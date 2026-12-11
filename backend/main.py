@@ -52,6 +52,7 @@ from .database import (
     calculate_employee_daily_hours,
 
     get_daily_attendance_summary,
+    get_working_hours_report,
     get_absent_employees_summary,
 
     add_manual_attendance,
@@ -1505,6 +1506,75 @@ def export_daily_timesheet_csv(request: Request, date: Optional[str] = None):
         content=output.getvalue(),
         media_type="text/csv",
         headers={"Content-Disposition": f"attachment; filename=daily_timesheet_{date}.csv"}
+    )
+
+@app.get("/api/working-hours")
+def get_working_hours_endpoint(
+    request: Request,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    search: Optional[str] = None,
+    shift: Optional[str] = None
+):
+    cid = _resolve_company_id(request)
+    return get_working_hours_report(
+        start_date=start_date,
+        end_date=end_date,
+        search=search,
+        shift_filter=shift,
+        company_id=cid
+    )
+
+@app.get("/api/working-hours/export")
+def export_working_hours_csv(
+    request: Request,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    search: Optional[str] = None,
+    shift: Optional[str] = None
+):
+    cid = _resolve_company_id(request)
+    report = get_working_hours_report(
+        start_date=start_date,
+        end_date=end_date,
+        search=search,
+        shift_filter=shift,
+        company_id=cid
+    )
+    meta = report["summary"]
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow([
+        "Start Date", "End Date", "Employee ID", "Employee Name", "Department",
+        "Shift", "Days Worked", "Sessions", "Break (Mins)",
+        "Total Hours", "Total Formatted", "Required Hours", "Overtime Hours",
+        "Deficit Hours", "Work Day Status", "Early Exit Notes"
+    ])
+    for r in report["employees"]:
+        writer.writerow([
+            meta["start_date"],
+            meta["end_date"],
+            r["employee_id"],
+            r["name"],
+            r["department"],
+            r["shift_name"],
+            r["days_worked"],
+            r["completed_sessions"],
+            r["break_minutes"],
+            r["total_hours"],
+            r["total_hours_formatted"],
+            r["required_hours"],
+            r["overtime_hours"],
+            r["deficit_hours"],
+            r["work_day_status"],
+            r["early_exit_info"] or "--"
+        ])
+    output.seek(0)
+    fname = f"working_hours_{meta['start_date']}_to_{meta['end_date']}.csv"
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f"attachment; filename={fname}"}
     )
 
 @app.get("/api/attendance/absent")

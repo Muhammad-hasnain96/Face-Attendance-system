@@ -693,6 +693,230 @@ def get_daily_attendance_summary(date_str: Optional[str] = None, shift_filter: O
             })
     return summary_list
 
+def _format_hours_hm(hours_float: float) -> str:
+    tot_mins = max(0, int(round(hours_float * 60)))
+    return f"{tot_mins // 60}h {tot_mins % 60}m"
+
+def get_working_hours_report(
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    search: Optional[str] = None,
+    shift_filter: Optional[str] = None,
+    company_id: Optional[str] = None
+) -> Dict[str, Any]:
+    """Computes daily or multi-day consolidated working hours, breaks, overtime, and session breakdowns per employee."""
+    today_str = get_pkt_now().strftime("%Y-%m-%d")
+    s_str = (start_date or today_str).strip()
+    e_str = (end_date or s_str).strip()
+    try:
+        s_dt = datetime.strptime(s_str, "%Y-%m-%d")
+        e_dt = datetime.strptime(e_str, "%Y-%m-%d")
+    except ValueError:
+        s_dt = e_dt = datetime.strptime(today_str, "%Y-%m-%d")
+        s_str = e_str = today_str
+
+    if s_dt > e_dt:
+        s_dt, e_dt = e_dt, s_dt
+        s_str, e_str = e_str, s_str
+
+    # Cap range to 62 days to avoid excessive queries
+    if (e_dt - s_dt).days > 61:
+        s_dt = e_dt - timedelta(days=61)
+        s_str = s_dt.strftime("%Y-%m-%d")
+
+    date_list = [(s_dt + timedelta(days=i)).strftime("%Y-%m-%d") for i in range((e_dt - s_dt).days + 1)]
+    is_single_day = (len(date_list) == 1)
+
+    employees = get_all_employees(company_id=company_id)
+    q = (search or "").strip().lower()
+    if q:
+        employees = [
+            emp for emp in employees
+            if q in str(emp.get("name", "")).lower()
+            or q in str(emp.get("employee_id", "")).lower()
+            or q in str(emp.get("department", "")).lower()
+        ]
+
+    # Preload early-exit flags per (employee_id, date) in one query
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("""
+            SELECT employee_id, date, shift_status
+            FROM attendance_logs
+            WHERE company_id = ? AND date >= ? AND date <= ? AND shift_status LIKE 'Early Exit%'
+        """, (company_id, s_str, e_str))
+    else:
+        cursor.execute("""
+            SELECT employee_id, date, shift_status
+            FROM attendance_logs
+            WHERE date >= ? AND date <= ? AND shift_status LIKE 'Early Exit%'
+        """, (s_str, e_str))
+    early_exit_map: Dict[Tuple[str, str], str] = {}
+    for r in cursor.fetchall():
+        early_exit_map[(str(r["employee_id"]), str(r["date"]))] = str(r["shift_status"])
+    conn.close()
+
+    rows = []
+    tot_hours_all = 0.0
+    tot_ot_all = 0.0
+    tot_break_all = 0
+    full_day_count = 0
+    half_day_count = 0
+    short_count = 0
+    active_onsite_count = 0
+    early_exit_count = 0
+
+    for emp in employees:
+        emp_id = str(emp["employee_id"])
+        emp_cid = emp.get("company_id") or company_id
+        daily_records = []
+        emp_total_hrs = 0.0
+        emp_req_hrs = 0.0
+        emp_ot_hrs = 0.0
+        emp_break_mins = 0
+        emp_full = 0
+        emp_half = 0
+        emp_short = 0
+        emp_early = 0
+        emp_sessions_count = 0
+        last_shift_name = emp.get("assigned_shift_id") or "General Shift"
+        last_status = "Absent"
+        currently_in = False
+
+        for d_str in date_list:
+            d_data = calculate_employee_daily_hours(emp_id, d_str, company_id=emp_cid)
+            if d_data["first_in"] is None:
+                continue
+            if shift_filter and d_data.get("shift_id") != shift_filter:
+                continue
+
+            req_h = float(d_data.get("required_hours", 8.0))
+            tot_h = float(d_data.get("total_hours", 0.0))
+            ot_h = float(d_data.get("overtime_hours", 0.0))
+            def_h = round(max(0.0, req_h - tot_h), 2)
+            early_txt = early_exit_map.get((emp_id, d_str), "")
+
+            if early_txt:
+                emp_early += 1
+            wd_stat = d_data.get("work_day_status", "Short Attendance")
+            if wd_stat == "Full Day":
+                emp_full += 1
+            elif wd_stat == "Half Day":
+                emp_half += 1
+            else:
+                emp_short += 1
+
+            emp_total_hrs += tot_h
+            emp_req_hrs += req_h
+            emp_ot_hrs += ot_h
+            emp_break_mins += int(d_data.get("break_minutes", 0))
+            emp_sessions_count += int(d_data.get("completed_sessions", 0))
+            last_shift_name = d_data.get("shift_name") or last_shift_name
+            last_status = d_data.get("current_status") or last_status
+            if d_str == e_str and d_data.get("is_currently_in"):
+                currently_in = True
+
+            daily_records.append({
+                "date": d_str,
+                "first_in": d_data["first_in"],
+                "last_out": d_data["last_out"] or "--",
+                "completed_sessions": d_data["completed_sessions"],
+                "break_minutes": d_data["break_minutes"],
+                "total_hours": tot_h,
+                "total_hours_formatted": d_data["total_hours_formatted"],
+                "required_hours": req_h,
+                "overtime_hours": ot_h,
+                "deficit_hours": def_h,
+                "work_day_status": wd_stat,
+                "status": d_data["current_status"],
+                "early_exit_info": early_txt,
+                "is_currently_in": d_data["is_currently_in"],
+                "shift_id": d_data.get("shift_id", ""),
+                "shift_name": d_data.get("shift_name", "General Shift"),
+                "sessions": d_data["sessions"]
+            })
+
+        if not daily_records:
+            continue
+
+        emp_total_hrs = round(emp_total_hrs, 2)
+        emp_req_hrs = round(emp_req_hrs, 2)
+        emp_ot_hrs = round(emp_ot_hrs, 2)
+        emp_def_hrs = round(max(0.0, emp_req_hrs - emp_total_hrs), 2)
+        days_worked = len(daily_records)
+        avg_hrs = round(emp_total_hrs / days_worked, 2)
+
+        tot_hours_all += emp_total_hrs
+        tot_ot_all += emp_ot_hrs
+        tot_break_all += emp_break_mins
+        full_day_count += emp_full
+        half_day_count += emp_half
+        short_count += emp_short
+        early_exit_count += emp_early
+        if currently_in:
+            active_onsite_count += 1
+
+        first_day = daily_records[0]
+        last_day = daily_records[-1]
+        rows.append({
+            "employee_id": emp_id,
+            "name": emp["name"],
+            "department": emp.get("department", "General"),
+            "photo_path": emp.get("photo_path", ""),
+            "shift_name": last_day["shift_name"] or last_shift_name,
+            "days_worked": days_worked,
+            "first_in": first_day["first_in"] if is_single_day else f"{days_worked}d",
+            "last_out": last_day["last_out"] if is_single_day else last_day["date"],
+            "completed_sessions": emp_sessions_count,
+            "break_minutes": emp_break_mins,
+            "total_hours": emp_total_hrs,
+            "total_hours_formatted": _format_hours_hm(emp_total_hrs),
+            "avg_hours_per_day": avg_hrs,
+            "avg_hours_formatted": _format_hours_hm(avg_hrs),
+            "required_hours": emp_req_hrs,
+            "overtime_hours": emp_ot_hrs,
+            "deficit_hours": emp_def_hrs,
+            "full_days": emp_full,
+            "half_days": emp_half,
+            "short_days": emp_short,
+            "early_exit_count": emp_early,
+            "early_exit_info": last_day["early_exit_info"] if is_single_day else (f"{emp_early}x Early Exit" if emp_early else ""),
+            "is_currently_in": currently_in,
+            "status": last_status,
+            "work_day_status": last_day["work_day_status"] if is_single_day else (
+                "Full Day" if emp_full >= days_worked else ("Half Day" if emp_total_hrs >= (emp_req_hrs * 0.5) else "Short Attendance")
+            ),
+            "daily_records": daily_records
+        })
+
+    rows.sort(key=lambda x: x["total_hours"], reverse=True)
+    staff_count = len(rows)
+    avg_staff_hrs = round(tot_hours_all / staff_count, 2) if staff_count > 0 else 0.0
+
+    return {
+        "summary": {
+            "mode": "daily" if is_single_day else "range",
+            "start_date": s_str,
+            "end_date": e_str,
+            "days_in_range": len(date_list),
+            "total_staff_enrolled": len(employees),
+            "staff_with_hours": staff_count,
+            "total_hours": round(tot_hours_all, 2),
+            "total_hours_formatted": _format_hours_hm(tot_hours_all),
+            "avg_hours_per_staff": avg_staff_hrs,
+            "avg_hours_formatted": _format_hours_hm(avg_staff_hrs),
+            "total_overtime_hours": round(tot_ot_all, 2),
+            "total_break_minutes": tot_break_all,
+            "full_day_count": full_day_count,
+            "half_day_count": half_day_count,
+            "short_count": short_count,
+            "active_onsite_count": active_onsite_count,
+            "early_exit_count": early_exit_count
+        },
+        "employees": rows
+    }
+
 def get_absent_employees_summary(date_str: Optional[str] = None, search: Optional[str] = None, shift_filter: Optional[str] = None, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Generates a list of all enrolled employees who have NOT punched in on a given date for a specific company tenant."""
     if not date_str:

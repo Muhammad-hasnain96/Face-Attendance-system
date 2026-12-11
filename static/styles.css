@@ -1291,3 +1291,13 @@ body:not(.theme-dark) #sidebarSearchInput {
 body:not(.theme-dark) #sidebarSearchInput::placeholder {
     color: #94a3b8 !important;
 }
+
+body:not(.theme-dark) #whPresetGroup {
+    background: #ffffff !important;
+    border-color: #e2e8f0 !important;
+}
+
+body.theme-dark #whPresetGroup {
+    background: #0f172a !important;
+    border-color: #334155 !important;
+}
