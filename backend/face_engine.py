@@ -81,8 +81,8 @@ class FaceEngine:
         for f in faces:
             score = float(f[14]) if len(f) > 14 else 0.0
             bx, by, bw, bh = float(f[0]), float(f[1]), float(f[2]), float(f[3])
-            # Face must pass score threshold, have at least 15px dimension (distant corridor faces), and natural facial aspect ratio (0.45 - 1.65)
-            if score < self.score_threshold or bw < 15 or bh < 15:
+            # Face must pass score threshold, have at least 18px dimension, and natural facial aspect ratio (0.45 - 1.65)
+            if score < self.score_threshold or bw < 18 or bh < 18:
                 continue
             aspect = bw / bh
             if not (0.45 <= aspect <= 1.65):
@@ -107,7 +107,7 @@ class FaceEngine:
                 ycrcb = cv2.cvtColor(center_patch, cv2.COLOR_BGR2YCrCb)
                 cr = ycrcb[:, :, 1]
                 cb = ycrcb[:, :, 2]
-                skin_mask = (cr >= 130) & (cr <= 185) & (cb >= 75) & (cb <= 135)
+                skin_mask = (cr >= 134) & (cr <= 178) & (cb >= 77) & (cb <= 128)
                 skin_ratio = float(np.count_nonzero(skin_mask)) / float(skin_mask.size)
                 if skin_ratio < 0.15:
                     continue
