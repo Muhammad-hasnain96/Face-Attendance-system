@@ -1587,13 +1587,24 @@ def export_working_hours_csv(
 @app.get("/api/attendance/absent")
 def get_absent_employees_endpoint(request: Request, date: Optional[str] = None, search: Optional[str] = None, shift: Optional[str] = None):
     cid = _resolve_company_id(request)
+    today_str = get_pkt_now().strftime("%Y-%m-%d")
     if not date:
-        date = get_pkt_now().strftime("%Y-%m-%d")
+        date = today_str
     all_employees = get_all_employees(company_id=cid)
     eligible_employees = [
         e for e in all_employees
         if not (e.get("created_at") and len(str(e["created_at"]).strip()) >= 10 and date < str(e["created_at"]).strip()[:10])
     ]
+    if date > today_str:
+        return {
+            "date": date,
+            "company_id": cid,
+            "total_enrolled": len(eligible_employees),
+            "total_present": 0,
+            "total_absent": 0,
+            "absent_rate": 0.0,
+            "absent_employees": []
+        }
     absent_list = get_absent_employees_summary(date_str=date, search=search, shift_filter=shift, company_id=cid)
     total_staff = len(eligible_employees)
     total_absent = len(absent_list)

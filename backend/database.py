@@ -658,8 +658,11 @@ def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: 
 def get_daily_attendance_summary(date_str: Optional[str] = None, shift_filter: Optional[str] = None, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Generates day-end consolidated timesheet summary for all enrolled employees on a date."""
     check_and_update_short_leaves()
+    today_str = get_pkt_now().strftime("%Y-%m-%d")
     if not date_str:
-        date_str = get_pkt_now().strftime("%Y-%m-%d")
+        date_str = today_str
+    elif date_str > today_str:
+        return []
 
     employees = get_all_employees(company_id=company_id)
     summary_list = []
@@ -919,8 +922,11 @@ def get_working_hours_report(
 
 def get_absent_employees_summary(date_str: Optional[str] = None, search: Optional[str] = None, shift_filter: Optional[str] = None, company_id: Optional[str] = None) -> List[Dict[str, Any]]:
     """Generates a list of all enrolled employees who have NOT punched in on a given date for a specific company tenant."""
+    today_str = get_pkt_now().strftime("%Y-%m-%d")
     if not date_str:
-        date_str = get_pkt_now().strftime("%Y-%m-%d")
+        date_str = today_str
+    elif date_str > today_str:
+        return []
 
     employees = get_all_employees(company_id=company_id)
     if not employees:
@@ -1731,8 +1737,11 @@ def delete_attendance_log(log_id: int):
     conn.close()
 
 def has_attendance_today(employee_id: str, date_str: Optional[str] = None, company_id: Optional[str] = None) -> bool:
+    today_str = get_pkt_now().strftime("%Y-%m-%d")
     if not date_str:
-        date_str = get_pkt_now().strftime("%Y-%m-%d")
+        date_str = today_str
+    elif date_str > today_str:
+        return False
     conn = get_connection()
     cursor = conn.cursor()
     if company_id:

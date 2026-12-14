@@ -2814,12 +2814,15 @@ async function loadAbsentEmployees() {
     const searchInput = document.getElementById('searchAbsent');
     const shiftSelect = document.getElementById('filterAbsentShift');
 
-    if (dateInput && !dateInput.value) {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = String(now.getMonth() + 1).padStart(2, '0');
-        const day = String(now.getDate()).padStart(2, '0');
-        dateInput.value = `${year}-${month}-${day}`;
+    const todayStr = getPktDateString(0);
+    if (dateInput) {
+        dateInput.max = todayStr;
+        if (!dateInput.value) {
+            dateInput.value = todayStr;
+        } else if (dateInput.value > todayStr) {
+            dateInput.value = todayStr;
+            showToast("Future dates cannot be selected for absent records.", "info");
+        }
     }
 
     const dateVal = dateInput ? dateInput.value : '';
