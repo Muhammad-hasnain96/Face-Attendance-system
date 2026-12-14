@@ -23,6 +23,17 @@ from backend.database import (
     get_sync_summary
 )
 
+def _dedupe_payload(payload: list, conflict_cols_csv: str) -> list:
+    """Deduplicates a batch by conflict key columns (keeping latest) to prevent Postgres 21000 ON CONFLICT errors."""
+    cols = [c.strip() for c in conflict_cols_csv.split(",") if c.strip()]
+    if not cols or not payload:
+        return payload
+    deduped = {}
+    for row in payload:
+        key = tuple(row.get(c) for c in cols)
+        deduped[key] = row
+    return list(deduped.values())
+
 def _clean_supabase_url(url: str) -> str:
     cleaned = (url or "").strip()
     while cleaned.endswith("/"):
@@ -224,9 +235,10 @@ class SupabaseSyncService:
                             emp_row["company_id"] = e.get("company_id") or "default-company"
                         emp_payload.append(emp_row)
                     try:
-                        client.table("employees").upsert(emp_payload, on_conflict=emp_conflict).execute()
+                        emp_batch = _dedupe_payload(emp_payload, emp_conflict)
+                        client.table("employees").upsert(emp_batch, on_conflict=emp_conflict).execute()
                         mark_employees_synced([e["id"] for e in unsynced_emp])
-                        synced_total += len(emp_payload)
+                        synced_total += len(emp_batch)
                     except Exception as e:
                         errors.append(f"Employees: {str(e)}")
                         break
@@ -272,9 +284,10 @@ class SupabaseSyncService:
                             row["company_id"] = a.get("company_id") or "default-company"
                         att_payload.append(row)
                     try:
-                        client.table("attendance_logs").upsert(att_payload, on_conflict=att_conflict).execute()
+                        att_batch = _dedupe_payload(att_payload, att_conflict)
+                        client.table("attendance_logs").upsert(att_batch, on_conflict=att_conflict).execute()
                         mark_attendance_logs_synced([a["id"] for a in unsynced_att])
-                        synced_total += len(att_payload)
+                        synced_total += len(att_batch)
                     except Exception as e:
                         errors.append(f"Attendance: {str(e)}")
                         break
@@ -315,9 +328,10 @@ class SupabaseSyncService:
                             row["company_id"] = ev.get("company_id") or "default-company"
                         events_payload.append(row)
                     try:
-                        client.table("detection_events").upsert(events_payload, on_conflict=ev_conflict).execute()
+                        ev_batch = _dedupe_payload(events_payload, ev_conflict)
+                        client.table("detection_events").upsert(ev_batch, on_conflict=ev_conflict).execute()
                         mark_detection_events_synced([ev["id"] for ev in unsynced_events])
-                        synced_total += len(events_payload)
+                        synced_total += len(ev_batch)
                     except Exception as e:
                         errors.append(f"Events: {str(e)}")
                         break
@@ -354,9 +368,10 @@ class SupabaseSyncService:
                             row["company_id"] = u.get("company_id") or "default-company"
                         unknown_payload.append(row)
                     try:
-                        client.table("unknown_faces").upsert(unknown_payload, on_conflict="snapshot_path").execute()
+                        unk_batch = _dedupe_payload(unknown_payload, "snapshot_path")
+                        client.table("unknown_faces").upsert(unk_batch, on_conflict="snapshot_path").execute()
                         mark_unknown_faces_synced([u["id"] for u in unsynced_unknown])
-                        synced_total += len(unknown_payload)
+                        synced_total += len(unk_batch)
                     except Exception as e:
                         errors.append(f"Unknowns: {str(e)}")
                         break

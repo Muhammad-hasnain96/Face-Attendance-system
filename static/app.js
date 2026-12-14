@@ -187,6 +187,10 @@ function showAdminOrHrView(role) {
 
     const adminUserMgmt = document.getElementById('adminUserManagementCard');
 
+    const camCfgCard = document.getElementById('settingsCameraConfigCard');
+
+    const shiftCfgCard = document.getElementById('settingsShiftConfigCard');
+
     if (role === 'hr') {
 
         if (navSettings) navSettings.classList.add('hidden');
@@ -200,6 +204,11 @@ function showAdminOrHrView(role) {
         if (adminUserMgmt) adminUserMgmt.classList.remove('hidden');
 
     }
+
+    // Super Admin handles platform approvals, cloud/AI params & credentials — not per-company cameras/shifts
+    const isSuperAdmin = (role === 'super_admin');
+    if (camCfgCard) camCfgCard.classList.toggle('hidden', isSuperAdmin);
+    if (shiftCfgCard) shiftCfgCard.classList.toggle('hidden', isSuperAdmin);
 
 }
 
