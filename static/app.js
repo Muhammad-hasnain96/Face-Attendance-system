@@ -8342,11 +8342,6 @@ async function loadWorkingHours() {
         const employees = data.employees || [];
         const isDaily = summary.mode === 'daily';
 
-        const modeBadge = document.getElementById('whModeBadge');
-        if (modeBadge) {
-            modeBadge.innerText = isDaily ? `Daily (${summary.start_date})` : `${summary.days_in_range} Days (${summary.start_date} → ${summary.end_date})`;
-        }
-
         const inHdr = document.getElementById('whColInHeader');
         const outHdr = document.getElementById('whColOutHeader');
         if (inHdr) inHdr.innerText = isDaily ? 'First In' : 'Days Worked';
