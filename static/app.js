@@ -2527,7 +2527,8 @@ async function loadAttendanceLogs() {
 
     try {
 
-        const dateVal = document.getElementById('filterDate').value;
+        const dateInput = document.getElementById('filterDate');
+        const dateVal = clampDateInputToToday(dateInput, true);
         const searchVal = document.getElementById('searchAttendance').value;
         const shiftVal = document.getElementById('filterShift')?.value || '';
 
@@ -2976,7 +2977,7 @@ async function loadDetectionEvents() {
 
         const searchInput = document.getElementById('searchEvents');
 
-        const dateVal = dateInput ? dateInput.value : '';
+        const dateVal = clampDateInputToToday(dateInput, true);
 
         const searchVal = searchInput ? searchInput.value : '';
 
@@ -5453,21 +5454,50 @@ function stopDashboardIntervals() {
 
 }
 
+function clampDateInputToToday(el, showWarning = false) {
+    if (!el) return '';
+    const todayStr = getPKTTodayDate();
+    el.max = todayStr;
+    if (el.value && el.value > todayStr) {
+        el.value = todayStr;
+        if (showWarning) {
+            showToast("Future dates cannot be selected.", "info");
+        }
+    }
+    return el.value || '';
+}
+
 function initAppAfterLogin() {
 
     const today = getPKTTodayDate();
 
     const filterDate = document.getElementById('filterDate');
 
-    if (filterDate && !filterDate.value) filterDate.value = today;
+    if (filterDate) {
+        filterDate.max = today;
+        if (!filterDate.value || filterDate.value > today) filterDate.value = today;
+    }
 
     const filterEvents = document.getElementById('filterEventsDate');
 
-    if (filterEvents && !filterEvents.value) filterEvents.value = today;
+    if (filterEvents) {
+        filterEvents.max = today;
+        if (!filterEvents.value || filterEvents.value > today) filterEvents.value = today;
+    }
 
     const filterUnknown = document.getElementById('filterUnknownDate');
 
-    if (filterUnknown && !filterUnknown.value) filterUnknown.value = today;
+    if (filterUnknown) {
+        filterUnknown.max = today;
+        if (!filterUnknown.value || filterUnknown.value > today) filterUnknown.value = today;
+    }
+
+    const filterAbsent = document.getElementById('filterAbsentDate');
+
+    if (filterAbsent) {
+        filterAbsent.max = today;
+        if (!filterAbsent.value || filterAbsent.value > today) filterAbsent.value = today;
+    }
 
     // Start on Executive Overview
 
@@ -8255,8 +8285,8 @@ async function loadWorkingHours() {
     const tbody = document.getElementById('workingHoursTableBody');
     if (!tbody) return;
 
-    const startDate = document.getElementById('whStartDate')?.value || getPktDateString(0);
-    const endDate = document.getElementById('whEndDate')?.value || startDate;
+    const startDate = clampDateInputToToday(document.getElementById('whStartDate'), true) || getPktDateString(0);
+    const endDate = clampDateInputToToday(document.getElementById('whEndDate'), true) || startDate;
     const search = document.getElementById('whSearchInput')?.value.trim() || '';
     const shift = document.getElementById('whShiftFilter')?.value || '';
 
@@ -8424,8 +8454,8 @@ async function loadWorkingHours() {
 }
 
 function exportWorkingHoursCSV() {
-    const startDate = document.getElementById('whStartDate')?.value || getPktDateString(0);
-    const endDate = document.getElementById('whEndDate')?.value || startDate;
+    const startDate = clampDateInputToToday(document.getElementById('whStartDate'), true) || getPktDateString(0);
+    const endDate = clampDateInputToToday(document.getElementById('whEndDate'), true) || startDate;
     const search = document.getElementById('whSearchInput')?.value.trim() || '';
     const shift = document.getElementById('whShiftFilter')?.value || '';
     const params = new URLSearchParams({ start_date: startDate, end_date: endDate });

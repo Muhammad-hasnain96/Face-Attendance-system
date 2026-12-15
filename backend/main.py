@@ -1446,6 +1446,8 @@ def remove_employee(employee_id: str, request: Request):
 @app.get("/api/attendance")
 def list_attendance(request: Request, date: Optional[str] = None, search: Optional[str] = None, shift: Optional[str] = None, limit: int = 150):
     cid = _resolve_company_id(request)
+    if date and date > get_pkt_now().strftime("%Y-%m-%d"):
+        return []
     return get_attendance_logs(date_filter=date, search=search, shift_filter=shift, limit=limit, company_id=cid)
 
 
@@ -1693,6 +1695,8 @@ def remove_attendance(log_id: int):
 @app.get("/api/events")
 def list_detection_events(request: Request, date: Optional[str] = None, search: Optional[str] = None, limit: int = 200):
     cid = _resolve_company_id(request)
+    if date and date > get_pkt_now().strftime("%Y-%m-%d"):
+        return []
     return get_detection_events(date_filter=date, search=search, limit=limit, company_id=cid)
 
 @app.delete("/api/events/{event_id}")
