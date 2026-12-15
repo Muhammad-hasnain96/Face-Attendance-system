@@ -2074,7 +2074,7 @@
 
                                     <th scope="col" class="px-5 py-3.5">Time</th>
 
-                                    <th scope="col" class="px-5 py-3.5">Confidence</th>
+                                    <th scope="col" class="px-5 py-3.5">Accuracy</th>
 
                                     <th scope="col" class="px-5 py-3.5 text-right">Action</th>
 
@@ -2210,8 +2210,8 @@
                             </div>
                         </div>
                         <div class="flex items-baseline space-x-2">
-                            <span id="absentTotalEnrolled" class="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">0</span>
-                            <span class="text-xs text-slate-500 dark:text-slate-400">Enrolled</span>
+                            <span id="absentTotalEnrolled" class="text-2xl font-bold text-slate-900 tracking-tight">0</span>
+                            <span class="text-xs text-slate-500">Enrolled</span>
                         </div>
                     </div>
 
@@ -2249,8 +2249,8 @@
                             </div>
                         </div>
                         <div class="flex items-baseline space-x-2">
-                            <span id="absentRatePercentage" class="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">0%</span>
-                            <span class="text-xs text-slate-500 dark:text-slate-400">Of Total Staff</span>
+                            <span id="absentRatePercentage" class="text-2xl font-bold text-slate-900 tracking-tight">0%</span>
+                            <span class="text-xs text-slate-500">Of Total Staff</span>
                         </div>
                     </div>
                 </div>
@@ -2342,11 +2342,11 @@
                 </div>
 
                 <!-- KPI Summary Cards -->
-                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <div class="saas-card p-4 flex items-center justify-between">
                         <div>
                             <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Staff With Hours</p>
-                            <p id="whKpiStaff" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0</p>
+                            <p id="whKpiStaff" class="text-2xl font-bold text-slate-900 mt-1 font-mono">0</p>
                             <p id="whKpiActiveSub" class="text-[11px] text-emerald-600 mt-0.5 font-medium">0 Active On-Site</p>
                         </div>
                         <div class="w-11 h-11 rounded-2xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center">
@@ -2355,18 +2355,8 @@
                     </div>
                     <div class="saas-card p-4 flex items-center justify-between">
                         <div>
-                            <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Total Hours Logged</p>
-                            <p id="whKpiTotalHours" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0h 0m</p>
-                            <p id="whKpiTotalSub" class="text-[11px] text-slate-500 mt-0.5">0.00 hrs decimal</p>
-                        </div>
-                        <div class="w-11 h-11 rounded-2xl bg-blue-50 text-blue-600 border border-blue-200/80 flex items-center justify-center">
-                            <i class="fa-solid fa-clock text-lg"></i>
-                        </div>
-                    </div>
-                    <div class="saas-card p-4 flex items-center justify-between">
-                        <div>
                             <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Avg Hours / Staff</p>
-                            <p id="whKpiAvgHours" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">0h 0m</p>
+                            <p id="whKpiAvgHours" class="text-2xl font-bold text-slate-900 mt-1 font-mono">0h 0m</p>
                             <p id="whKpiFullDaysSub" class="text-[11px] text-slate-500 mt-0.5">0 Full Days • 0 Half</p>
                         </div>
                         <div class="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 border border-emerald-200/80 flex items-center justify-center">
@@ -2376,7 +2366,7 @@
                     <div class="saas-card p-4 flex items-center justify-between">
                         <div>
                             <p class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Overtime &amp; Early Exits</p>
-                            <p id="whKpiOvertime" class="text-2xl font-bold text-slate-900 dark:text-white mt-1 font-mono">+0.0h</p>
+                            <p id="whKpiOvertime" class="text-2xl font-bold text-slate-900 mt-1 font-mono">+0.0h</p>
                             <p id="whKpiEarlySub" class="text-[11px] text-amber-600 mt-0.5 font-medium">0 Early Exits</p>
                         </div>
                         <div class="w-11 h-11 rounded-2xl bg-amber-50 text-amber-600 border border-amber-200/80 flex items-center justify-center">
@@ -2492,7 +2482,7 @@
 
                                     <th scope="col" class="px-5 py-3.5">Time</th>
 
-                                    <th scope="col" class="px-5 py-3.5">Confidence</th>
+                                    <th scope="col" class="px-5 py-3.5">Accuracy</th>
 
                                     <th scope="col" class="px-5 py-3.5 text-right">Action</th>
 
@@ -4614,7 +4604,22 @@
     <!-- Toast Notification container -->
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
 
-    <script src="/static/app.js?v=4.0.6"></script>
+    <!-- LIGHTBOX: FULL-SIZE FACE IMAGE PREVIEW -->
+    <div id="facePreviewLightbox" onclick="closeFacePreviewModal()" class="fixed inset-0 bg-slate-950/85 backdrop-blur-sm z-[70] flex items-center justify-center hidden p-4">
+        <div class="relative max-w-lg w-full bg-white rounded-2xl p-3 shadow-2xl border border-slate-200" onclick="event.stopPropagation()">
+            <div class="flex items-center justify-between px-2 pb-2 mb-2 border-b border-slate-100">
+                <span id="facePreviewCaption" class="text-xs font-bold text-slate-800">Enrolled Face Sample</span>
+                <button type="button" onclick="closeFacePreviewModal()" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center transition">
+                    <i class="fa-solid fa-xmark text-sm"></i>
+                </button>
+            </div>
+            <div class="rounded-xl overflow-hidden bg-slate-100 flex items-center justify-center max-h-[75vh]">
+                <img id="facePreviewImg" src="" alt="Face Sample" class="max-w-full max-h-[72vh] object-contain">
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/app.js?v=4.0.7"></script>
 </body>
 
 </html>

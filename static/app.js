@@ -1685,6 +1685,8 @@ const tabTitles = {
 
     attendance: 'Attendance Activity Ledger',
 
+    'working-hours': 'Employee Working Hours',
+
     absent: 'Absent Staff & Defaulters Roster',
 
     events: 'Surveillance Movement Events',
@@ -2613,11 +2615,13 @@ async function loadAttendanceLogs() {
 
             if (!isCheckIn) {
 
-                const sessHrs = log.work_hours || 0;
+                const sessHrs = parseFloat(log.work_hours || 0) || 0;
 
-                const totStr = log.daily_total_formatted || (log.daily_total_hours ? log.daily_total_hours + 'h' : '');
+                const sessFormatted = formatWorkDuration(sessHrs);
 
-                workHrsStr = `<span class="font-bold text-white">${sessHrs}h</span> ${totStr ? `<span class="text-[10px] text-orange-600 block font-mono">(Total: ${totStr})</span>` : ''}`;
+                const totStr = log.daily_total_formatted || (log.daily_total_hours ? formatWorkDuration(log.daily_total_hours) : '');
+
+                workHrsStr = `<span class="font-bold text-slate-900 font-mono">${sessFormatted}</span> ${totStr ? `<span class="text-[10px] text-orange-600 block font-mono">(Total: ${totStr})</span>` : ''}`;
 
             } else {
 
@@ -2893,18 +2897,20 @@ async function loadAbsentEmployees() {
                 </div>
             `;
 
-            const shiftBadge = emp.assigned_shift_id && emp.assigned_shift_id !== 'auto'
-                ? `<span class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">${emp.assigned_shift_id}</span>`
-                : `<span class="px-2 py-0.5 rounded text-[11px] font-mono bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-800">General Shift</span>`;
+            const rawShift = emp.assigned_shift_id || 'auto';
+            const displayShift = emp.assigned_shift_name || (rawShift.startsWith('gen_') ? 'General Shift' : (rawShift === 'auto' ? 'General Shift' : rawShift));
+            const shiftBadge = rawShift !== 'auto'
+                ? `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">${escapeWhHtml(displayShift)}</span>`
+                : `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">General Shift</span>`;
 
             html += `
-                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
+                <tr class="hover:bg-slate-50 transition-colors">
                     <td class="px-5 py-3.5">
                         <div class="flex items-center space-x-3">
                             ${avatarHtml}
                             <div class="text-left">
-                                <span class="font-bold text-slate-900 dark:text-white text-xs block whitespace-nowrap" title="${safeName}">${emp.name || 'Staff Member'}</span>
-                                <span class="text-[10px] text-slate-500 dark:text-slate-400 font-mono block leading-tight mt-0.5 whitespace-nowrap">${emp.company_id || ''}</span>
+                                <span class="font-bold text-slate-900 text-xs block whitespace-nowrap" title="${safeName}">${emp.name || 'Staff Member'}</span>
+                                <span class="text-[10px] text-slate-500 font-mono block leading-tight mt-0.5 whitespace-nowrap">${emp.company_id || ''}</span>
                             </div>
                         </div>
                     </td>
@@ -3628,7 +3634,7 @@ async function loadEmployees() {
                         </span>
                         <span class="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200/80" title="Assigned Shift">
                             <i class="fa-solid fa-clock text-[9px] mr-1 text-orange-500"></i>
-                            <span>${emp.assigned_shift_id && emp.assigned_shift_id !== 'auto' ? emp.assigned_shift_id : 'Auto Shift'}</span>
+                            <span>${emp.assigned_shift_name || (emp.assigned_shift_id && emp.assigned_shift_id !== 'auto' ? (String(emp.assigned_shift_id).startsWith('gen_') ? 'General Shift' : emp.assigned_shift_id) : 'Auto Shift')}</span>
                         </span>
                         <span class="inline-flex items-center text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
                             <i class="fa-solid fa-camera mr-1 text-[9px]"></i>
@@ -4461,11 +4467,15 @@ async function loadEmployeeFaceGallery(empId) {
 
             html += `
 
-            <div class="relative rounded-xl overflow-hidden border border-slate-700 bg-slate-900 shadow group aspect-square flex items-center justify-center">
+            <div class="relative rounded-xl overflow-hidden border border-slate-200 bg-slate-100 shadow group aspect-square flex items-center justify-center cursor-pointer" onclick="openFacePreviewModal('/faces/${f.photo_path}', 'Angle #${idx + 1}')">
 
-                <img src="/faces/${f.photo_path}" class="w-full h-full object-cover">
+                <img src="/faces/${f.photo_path}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200" title="Click to enlarge">
 
-                <button onclick="deleteFaceSample(${f.id})" class="absolute top-1.5 right-1.5 w-6 h-6 bg-rose-600/90 hover:bg-rose-600 text-white rounded-full flex items-center justify-center text-xs shadow transition" title="Delete this face angle">
+                <span class="absolute top-1.5 left-1.5 w-6 h-6 bg-slate-900/70 text-white rounded-full flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 transition pointer-events-none">
+                    <i class="fa-solid fa-magnifying-glass-plus"></i>
+                </span>
+
+                <button onclick="event.stopPropagation(); deleteFaceSample(${f.id})" class="absolute top-1.5 right-1.5 w-6 h-6 bg-rose-600/90 hover:bg-rose-600 text-white rounded-full flex items-center justify-center text-xs shadow transition" title="Delete this face angle">
 
                     <i class="fa-solid fa-trash-can text-[10px]"></i>
 
@@ -8172,6 +8182,36 @@ function clearSidebarSearch() {
 let whSearchTimer = null;
 let whExpandedRows = new Set();
 
+function formatWorkDuration(hoursFloat) {
+    const val = parseFloat(hoursFloat || 0) || 0;
+    const totalMins = Math.max(0, Math.round(val * 60));
+    if (totalMins < 60) {
+        return `${totalMins} mins`;
+    }
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    return `${h}h ${m}m`;
+}
+
+function openFacePreviewModal(imgUrl, caption) {
+    const lb = document.getElementById('facePreviewLightbox');
+    const img = document.getElementById('facePreviewImg');
+    const cap = document.getElementById('facePreviewCaption');
+    if (!lb || !img) return;
+    img.src = imgUrl;
+    if (cap) cap.innerText = caption || 'Enrolled Face Sample';
+    lb.classList.remove('hidden');
+    lb.style.display = 'flex';
+}
+
+function closeFacePreviewModal() {
+    const lb = document.getElementById('facePreviewLightbox');
+    if (lb) {
+        lb.classList.add('hidden');
+        lb.style.display = 'none';
+    }
+}
+
 function escapeWhHtml(val) {
     return String(val ?? '')
         .replace(/&/g, '&amp;')
@@ -8314,8 +8354,6 @@ async function loadWorkingHours() {
 
         const kpiStaff = document.getElementById('whKpiStaff');
         const kpiActive = document.getElementById('whKpiActiveSub');
-        const kpiTotal = document.getElementById('whKpiTotalHours');
-        const kpiTotalSub = document.getElementById('whKpiTotalSub');
         const kpiAvg = document.getElementById('whKpiAvgHours');
         const kpiFull = document.getElementById('whKpiFullDaysSub');
         const kpiOt = document.getElementById('whKpiOvertime');
@@ -8323,9 +8361,7 @@ async function loadWorkingHours() {
 
         if (kpiStaff) kpiStaff.innerText = `${summary.staff_with_hours || 0} / ${summary.total_staff_enrolled || 0}`;
         if (kpiActive) kpiActive.innerText = `${summary.active_onsite_count || 0} Active On-Site`;
-        if (kpiTotal) kpiTotal.innerText = summary.total_hours_formatted || '0h 0m';
-        if (kpiTotalSub) kpiTotalSub.innerText = `${summary.total_hours || 0} hrs decimal`;
-        if (kpiAvg) kpiAvg.innerText = summary.avg_hours_formatted || '0h 0m';
+        if (kpiAvg) kpiAvg.innerText = formatWorkDuration(summary.avg_hours_per_staff || 0);
         if (kpiFull) kpiFull.innerText = `${summary.full_day_count || 0} Full • ${summary.half_day_count || 0} Half • ${summary.short_count || 0} Short`;
         if (kpiOt) kpiOt.innerText = `+${summary.total_overtime_hours || 0}h`;
         if (kpiEarly) kpiEarly.innerText = `${summary.early_exit_count || 0} Early Exits`;
@@ -8394,15 +8430,24 @@ async function loadWorkingHours() {
                 `;
             });
 
+            const photoUrl = emp.photo_path ? (emp.photo_path.startsWith('/faces/') ? emp.photo_path : `/faces/${emp.photo_path}`) : '';
+            const initialChar = escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase());
+            const whAvatar = photoUrl
+                ? `<div class="w-9 h-9 rounded-xl overflow-hidden bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">
+                        <img src="${escapeWhHtml(photoUrl)}" alt="${escapeWhHtml(emp.name)}" class="w-full h-full object-cover" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+                        <span style="display:none;" class="w-full h-full items-center justify-center font-bold text-xs text-orange-600">${initialChar}</span>
+                   </div>`
+                : `<div class="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">${initialChar}</div>`;
+
+            const displayTotalDur = formatWorkDuration(emp.total_hours);
+
             html += `
-                <tr class="hover:bg-orange-50/40 dark:hover:bg-slate-800/40 transition cursor-pointer" onclick="toggleWorkingHoursRow('${domId}')">
+                <tr class="hover:bg-orange-50/40 transition cursor-pointer" onclick="toggleWorkingHoursRow('${domId}')">
                     <td class="px-5 py-3.5">
                         <div class="flex items-center space-x-2.5">
-                            <div class="w-8 h-8 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">
-                                ${escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase())}
-                            </div>
+                            ${whAvatar}
                             <div>
-                                <div class="font-bold text-slate-900 dark:text-white">${escapeWhHtml(emp.name)}</div>
+                                <div class="font-bold text-slate-900">${escapeWhHtml(emp.name || emp.employee_id)}</div>
                                 <div class="text-[10px] font-mono text-orange-600">${safeId} • <span class="text-slate-500">${escapeWhHtml(emp.department || 'General')}</span></div>
                             </div>
                         </div>
@@ -8413,15 +8458,15 @@ async function loadWorkingHours() {
                     <td class="px-4 py-3.5 font-mono font-bold text-emerald-600">${escapeWhHtml(emp.first_in)}</td>
                     <td class="px-4 py-3.5 font-mono font-bold text-rose-600">${escapeWhHtml(emp.last_out)}</td>
                     <td class="px-4 py-3.5 font-mono">
-                        <div class="text-slate-800 dark:text-slate-200 font-semibold">${emp.completed_sessions} ${emp.completed_sessions === 1 ? 'session' : 'sessions'}</div>
+                        <div class="text-slate-800 font-semibold">${emp.completed_sessions} ${emp.completed_sessions === 1 ? 'session' : 'sessions'}</div>
                         <div class="text-[10px] text-amber-600">${emp.break_minutes}m break</div>
                     </td>
                     <td class="px-5 py-3.5">
                         <div class="flex items-center justify-between mb-1">
-                            <span class="font-mono font-bold text-slate-900 dark:text-white">${escapeWhHtml(emp.total_hours_formatted)} <span class="text-[10px] text-slate-500 font-normal">(${emp.total_hours}h)</span></span>
+                            <span class="font-mono font-bold text-slate-900">${escapeWhHtml(displayTotalDur)}</span>
                             ${otOrDef}
                         </div>
-                        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
                             <div class="h-full ${barColor} rounded-full transition-all" style="width: ${pct}%"></div>
                         </div>
                     </td>

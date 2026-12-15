@@ -414,9 +414,20 @@ def get_all_employees(company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
     if company_id:
-        cursor.execute("SELECT * FROM employees WHERE company_id = ? ORDER BY id DESC", (company_id,))
+        cursor.execute("""
+            SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
+            FROM employees e
+            LEFT JOIN shifts s ON e.assigned_shift_id = s.id
+            WHERE e.company_id = ?
+            ORDER BY e.id DESC
+        """, (company_id,))
     else:
-        cursor.execute("SELECT * FROM employees ORDER BY id DESC")
+        cursor.execute("""
+            SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
+            FROM employees e
+            LEFT JOIN shifts s ON e.assigned_shift_id = s.id
+            ORDER BY e.id DESC
+        """)
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
