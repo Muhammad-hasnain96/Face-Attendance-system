@@ -2608,6 +2608,10 @@ async function loadAttendanceLogs() {
 
                 statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-cyan-500/20 text-cyan-600 border border-cyan-500/30"><i class="fa-solid fa-arrow-rotate-left mr-1 text-[9px]"></i>${sStatus}</span>`;
 
+            } else if (sStatus.includes('Auto Check-Out')) {
+
+                statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200"><i class="fa-solid fa-clock-rotate-left mr-1 text-[9px]"></i>${sStatus}</span>`;
+
             } else {
 
                 statusBadge = `<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-500/20 text-emerald-600 border border-emerald-500/30"><i class="fa-solid fa-check mr-1 text-[9px]"></i>${sStatus}</span>`;

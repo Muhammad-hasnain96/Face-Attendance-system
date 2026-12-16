@@ -1551,6 +1551,96 @@ def check_and_update_short_leaves():
     except Exception:
         pass
 
+_last_auto_checkout_ts = 0.0
+
+def auto_checkout_expired_days(max_days_back: int = 30, force: bool = False) -> int:
+    """After midnight PKT, automatically checks out any previous-day open IN punches that never checked out."""
+    global _last_auto_checkout_ts
+    now_epoch = datetime.now().timestamp()
+    if not force and (now_epoch - _last_auto_checkout_ts) < 60.0:
+        return 0
+    _last_auto_checkout_ts = now_epoch
+
+    created_count = 0
+    try:
+        now = get_pkt_now()
+        today_str = now.strftime("%Y-%m-%d")
+        cutoff_str = (now - timedelta(days=max_days_back)).strftime("%Y-%m-%d")
+
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("""
+            SELECT a.id, a.employee_id, a.employee_name, a.time, a.timestamp,
+                   a.shift_id, a.shift_name, a.date, COALESCE(a.company_id, 'default-company') AS cid
+            FROM attendance_logs a
+            INNER JOIN (
+                SELECT employee_id, date, COALESCE(company_id, 'default-company') AS cid, MAX(id) AS max_id
+                FROM attendance_logs
+                WHERE date < ? AND date >= ?
+                GROUP BY employee_id, date, COALESCE(company_id, 'default-company')
+            ) latest ON a.id = latest.max_id
+            WHERE UPPER(COALESCE(a.punch_type, 'IN')) = 'IN'
+        """, (today_str, cutoff_str))
+        open_rows = cursor.fetchall()
+
+        for row in open_rows:
+            d_str = row["date"]
+            cid = row["cid"]
+            emp_id = row["employee_id"]
+            emp_name = row["employee_name"]
+            s_id = row["shift_id"] or ""
+            s_name = row["shift_name"] or "General Shift"
+
+            end_time = "18:00"
+            is_night = 0
+            if s_id:
+                s_obj = get_shift_by_id(s_id)
+                if s_obj:
+                    end_time = (s_obj.get("end_time") or "18:00").strip()
+                    is_night = int(s_obj.get("is_night_shift", 0) or 0)
+                    s_name = s_obj.get("name", s_name)
+            else:
+                end_time = get_setting("shift_end", "18:00", company_id=cid).strip()
+
+            # Do not auto-close overnight night shifts at midnight
+            if is_night == 1:
+                continue
+
+            ts_val = row["timestamp"] or ""
+            try:
+                in_dt = datetime.fromisoformat(ts_val) if "T" in ts_val else datetime.strptime(ts_val, "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                try:
+                    in_dt = datetime.strptime(f"{d_str} {row['time']}", "%Y-%m-%d %H:%M:%S")
+                except Exception:
+                    continue
+
+            try:
+                shift_end_dt = datetime.strptime(f"{d_str} {end_time}:00", "%Y-%m-%d %H:%M:%S")
+            except Exception:
+                shift_end_dt = datetime.strptime(f"{d_str} 18:00:00", "%Y-%m-%d %H:%M:%S")
+
+            out_dt = shift_end_dt if shift_end_dt > in_dt else datetime.strptime(f"{d_str} 23:59:00", "%Y-%m-%d %H:%M:%S")
+            work_hrs = round(max(0.0, (out_dt - in_dt).total_seconds() / 3600.0), 2)
+            out_time_str = out_dt.strftime("%H:%M:%S")
+            out_ts_str = out_dt.strftime("%Y-%m-%d %H:%M:%S")
+
+            cursor.execute("""
+                INSERT INTO attendance_logs (
+                    employee_id, employee_name, camera_id, camera_name, confidence,
+                    snapshot_path, snapshot_image, covering_type, punch_type, shift_status,
+                    work_hours, shift_id, shift_name, date, time, timestamp, company_id, is_synced
+                ) VALUES (?, ?, 'system_auto', 'System Auto-Checkout', 100.0, '', '', 'Normal', 'OUT', 'Auto Check-Out', ?, ?, ?, ?, ?, ?, ?, 0)
+            """, (emp_id, emp_name, work_hrs, s_id, s_name, d_str, out_time_str, out_ts_str, cid))
+            created_count += 1
+
+        if created_count > 0:
+            conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    return created_count
+
 def get_last_punch_today(employee_id: str, date_str: str, company_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     conn = get_connection()
     cursor = conn.cursor()

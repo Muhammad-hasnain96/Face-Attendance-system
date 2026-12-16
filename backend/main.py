@@ -66,6 +66,8 @@ from .database import (
 
     check_and_update_short_leaves,
 
+    auto_checkout_expired_days,
+
     get_detection_events,
 
     delete_detection_event,
@@ -195,6 +197,7 @@ def _run_short_leave_daemon():
         try:
 
             check_and_update_short_leaves()
+            auto_checkout_expired_days()
 
         except Exception:
 
