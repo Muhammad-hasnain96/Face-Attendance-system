@@ -5215,7 +5215,15 @@ async function saveSettings(event) {
 
                 exit_camera_id: exitCam,
 
-                punch_cooldown_minutes: punchCooldown
+                punch_cooldown_minutes: punchCooldown,
+
+                break_enabled: document.getElementById('cfgBreakEnabled')?.checked ?? true,
+
+                break_start: document.getElementById('cfgBreakStart')?.value || '13:00',
+
+                break_end: document.getElementById('cfgBreakEnd')?.value || '14:00',
+
+                break_auto_deduct: document.getElementById('cfgBreakAutoDeduct')?.checked ?? true
 
             })
 
