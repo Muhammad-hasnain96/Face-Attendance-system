@@ -152,6 +152,7 @@ class CameraStream:
         # Tracking & cache
         self.tracker = FaceTracker(max_missed_frames=12, iou_threshold=0.25)
         self.frame_counter = 0
+        self.last_unknown_log_ts = 0.0
 
     def start(self):
         if self.running:
@@ -474,8 +475,16 @@ class CameraStream:
                         except Exception:
                             pass
 
-                    # Capture & store unknown face snapshot once per track (confirmed across 8+ frames, dim >= 18px)
-                    if not track.is_recognized and not track.logged_unknown and track.frames_seen >= 8 and min_face_dim >= 18:
+                    # Capture & store unknown face snapshot once per track (live non-coasted frame, dim >= 24px, 30s per-camera cooldown)
+                    now_unk_ts = time.time()
+                    if (
+                        not track.is_recognized
+                        and not track.logged_unknown
+                        and track.frames_seen >= 8
+                        and min_face_dim >= 24
+                        and getattr(track, "consecutive_misses", 0) == 0
+                        and (now_unk_ts - self.last_unknown_log_ts) >= 30.0
+                    ):
                         try:
                             u_snap_name = f"unknown_{self.cam_id}_{int(time.time() * 1000)}.jpg"
                             u_snap_path = os.path.join(UNKNOWN_DIR, u_snap_name)
@@ -502,6 +511,7 @@ class CameraStream:
                                     is_alert=is_alert_flag,
                                     company_id=self.company_id
                                 )
+                                self.last_unknown_log_ts = now_unk_ts
 
                                 # If unknown person is wearing a face mask, generate a SECURITY ALERT!
                                 if track.covering_type == "Mask":
