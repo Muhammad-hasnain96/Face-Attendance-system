@@ -1008,7 +1008,7 @@ async function loadMyAttendance() {
 
                 : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200"><i class="fa-solid fa-right-from-bracket mr-1 text-[8px]"></i>OUT</span>`;
 
-            const sStatus = log.shift_status || 'On-Time';
+            const sStatus = formatStatusBadgeMinutes(log.shift_status || 'On-Time');
 
             let statusBadge = '';
 
@@ -1808,6 +1808,7 @@ function switchTab(tabId) {
     } else if (tabId === 'employees') {
 
         loadEmployees();
+        loadDeletedEmployees();
 
     } else if (tabId === 'settings') {
 
@@ -2581,7 +2582,7 @@ async function loadAttendanceLogs() {
 
                 : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200"><i class="fa-solid fa-right-from-bracket mr-1 text-[9px]"></i>CHECK-OUT</span>`;
 
-            const sStatus = log.shift_status || 'On-Time';
+            const sStatus = formatStatusBadgeMinutes(log.shift_status || 'On-Time');
 
             let statusBadge = '';
 
@@ -3808,7 +3809,7 @@ setInterval(() => {
 
 async function deleteStaff(empId) {
 
-    if (!confirm(`Are you sure you want to delete staff ID ${empId}?`)) return;
+    if (!confirm(`Move staff ID ${empId} to Recently Deleted? You can restore or permanently delete them from Recently Deleted.`)) return;
 
     try {
 
@@ -3816,9 +3817,11 @@ async function deleteStaff(empId) {
 
         if (res.ok) {
 
-            showToast(`Deleted employee ${empId}`, 'info');
+            showToast(`Moved employee ${empId} to Recently Deleted`, 'info');
 
             loadEmployees();
+
+            loadDeletedEmployees();
 
             loadStats();
 
@@ -3830,6 +3833,126 @@ async function deleteStaff(empId) {
 
     }
 
+}
+
+let currentStaffDirectoryView = 'active';
+
+function switchStaffDirectoryView(view) {
+    currentStaffDirectoryView = view;
+    const activeBtn = document.getElementById('staffViewBtnActive');
+    const deletedBtn = document.getElementById('staffViewBtnDeleted');
+    const activeGrid = document.getElementById('employeesGrid');
+    const deletedGrid = document.getElementById('deletedEmployeesGrid');
+
+    if (view === 'deleted') {
+        if (activeBtn) activeBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center space-x-1.5';
+        if (deletedBtn) deletedBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-orange-500 text-white shadow-sm transition flex items-center space-x-1.5';
+        if (activeGrid) activeGrid.classList.add('hidden');
+        if (deletedGrid) deletedGrid.classList.remove('hidden');
+        loadDeletedEmployees();
+    } else {
+        if (activeBtn) activeBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-orange-500 text-white shadow-sm transition flex items-center space-x-1.5';
+        if (deletedBtn) deletedBtn.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex items-center space-x-1.5';
+        if (activeGrid) activeGrid.classList.remove('hidden');
+        if (deletedGrid) deletedGrid.classList.add('hidden');
+        loadEmployees();
+    }
+}
+
+async function loadDeletedEmployees() {
+    try {
+        const res = await fetch('/api/employees/deleted');
+        if (!res.ok) return;
+        const employees = await res.json();
+        const badge = document.getElementById('deletedStaffBadge');
+        if (badge) badge.innerText = `${employees.length}`;
+
+        const grid = document.getElementById('deletedEmployeesGrid');
+        if (!grid) return;
+
+        if (employees.length === 0) {
+            grid.innerHTML = `
+                <div class="col-span-full text-center py-16 saas-card">
+                    <i class="fa-solid fa-trash-can text-3xl mb-3 text-slate-300"></i>
+                    <h4 class="text-sm font-semibold text-slate-800">Recently Deleted is empty</h4>
+                    <p class="text-xs text-slate-500 mt-1">Deleted staff profiles will appear here so you can restore or permanently delete them.</p>
+                </div>
+            `;
+            return;
+        }
+
+        let html = '';
+        employees.forEach(emp => {
+            const photoUrl = emp.photo_path ? `/faces/${emp.photo_path}` : '';
+            const initial = escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase());
+            const safeId = escapeWhHtml(emp.employee_id);
+            const safeName = escapeWhHtml(emp.name || 'Staff Member');
+            const delDate = escapeWhHtml((emp.deleted_at || '').slice(0, 16) || 'Recently');
+
+            html += `
+            <div class="saas-card p-5 flex flex-col justify-between text-center border border-rose-200/80 bg-rose-50/20">
+                <div class="w-full flex items-center justify-between mb-3">
+                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
+                        ID: ${safeId}
+                    </span>
+                    <span class="text-[10px] font-mono text-slate-400" title="Deleted At">${delDate}</span>
+                </div>
+                <div class="flex flex-col items-center">
+                    <div class="w-16 h-16 rounded-full overflow-hidden ring-2 ring-rose-200 mb-3 bg-slate-100 flex items-center justify-center grayscale opacity-80">
+                        ${photoUrl ? `<img src="${escapeWhHtml(photoUrl)}" class="w-full h-full object-cover" alt="${safeName}" onerror="this.style.display='none'">` : `<span class="font-bold text-lg text-rose-500">${initial}</span>`}
+                    </div>
+                    <h4 class="font-bold text-sm text-slate-900 leading-tight mb-1 truncate max-w-[200px]">${safeName}</h4>
+                    <span class="text-[11px] text-slate-500 mb-4">${escapeWhHtml(emp.department || 'General')}</span>
+                </div>
+                <div class="w-full grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/70">
+                    <button type="button" onclick="restoreDeletedStaff('${safeId}')" class="py-2 px-2.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-semibold transition flex items-center justify-center space-x-1">
+                        <i class="fa-solid fa-rotate-left text-[11px]"></i>
+                        <span>Restore</span>
+                    </button>
+                    <button type="button" onclick="permanentDeleteStaff('${safeId}')" class="py-2 px-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold transition flex items-center justify-center space-x-1 shadow-sm">
+                        <i class="fa-solid fa-trash text-[11px]"></i>
+                        <span>Delete Forever</span>
+                    </button>
+                </div>
+            </div>
+            `;
+        });
+        grid.innerHTML = html;
+    } catch (e) {
+        console.error("Failed to load deleted employees:", e);
+    }
+}
+
+async function restoreDeletedStaff(empId) {
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/restore`, { method: 'POST' });
+        if (res.ok) {
+            showToast(`Restored employee ${empId} to Active Staff`, 'success');
+            loadDeletedEmployees();
+            loadEmployees();
+            loadStats();
+        } else {
+            showToast("Failed to restore employee", "error");
+        }
+    } catch (e) {
+        showToast("Error restoring employee: " + e.message, "error");
+    }
+}
+
+async function permanentDeleteStaff(empId) {
+    if (!confirm(`Permanently delete ${empId}? All face photos and login credentials will be erased forever and cannot be undone.`)) return;
+    try {
+        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/permanent`, { method: 'DELETE' });
+        if (res.ok) {
+            showToast(`Permanently deleted ${empId}`, 'info');
+            loadDeletedEmployees();
+            loadStats();
+        } else {
+            showToast("Failed to permanently delete employee", "error");
+        }
+    } catch (e) {
+        showToast("Error permanently deleting employee: " + e.message, "error");
+    }
 }
 
 // --- MULTI-PHOTO ENROLLMENT & WEBCAM ---
@@ -4644,6 +4767,10 @@ async function loadSettings() {
         if (document.getElementById('cfgFullDayHours')) document.getElementById('cfgFullDayHours').value = settings.full_day_hours ?? 8.0;
         if (document.getElementById('cfgHalfDayHours')) document.getElementById('cfgHalfDayHours').value = settings.half_day_hours ?? 4.0;
         if (document.getElementById('cfgPunchCooldown')) document.getElementById('cfgPunchCooldown').value = settings.punch_cooldown_minutes ?? 5;
+        if (document.getElementById('cfgBreakEnabled')) document.getElementById('cfgBreakEnabled').checked = (settings.break_enabled !== false);
+        if (document.getElementById('cfgBreakStart')) document.getElementById('cfgBreakStart').value = settings.break_start || '13:00';
+        if (document.getElementById('cfgBreakEnd')) document.getElementById('cfgBreakEnd').value = settings.break_end || '14:00';
+        if (document.getElementById('cfgBreakAutoDeduct')) document.getElementById('cfgBreakAutoDeduct').checked = (settings.break_auto_deduct !== false);
 
         // Update live shift badge & visual preview
         const shiftBadge = document.getElementById('attLedgerShiftInfo');
@@ -6184,7 +6311,11 @@ async function saveShiftSettings() {
                 half_day_hours: halfDayHours,
                 entry_camera_id: entryCam,
                 exit_camera_id: exitCam,
-                punch_cooldown_minutes: punchCooldown
+                punch_cooldown_minutes: punchCooldown,
+                break_enabled: document.getElementById('cfgBreakEnabled')?.checked ?? true,
+                break_start: document.getElementById('cfgBreakStart')?.value || '13:00',
+                break_end: document.getElementById('cfgBreakEnd')?.value || '14:00',
+                break_auto_deduct: document.getElementById('cfgBreakAutoDeduct')?.checked ?? true
             })
         });
 
@@ -8182,6 +8313,16 @@ function clearSidebarSearch() {
 let whSearchTimer = null;
 let whExpandedRows = new Set();
 
+function formatStatusBadgeMinutes(statusText) {
+    return String(statusText || '').replace(/\((\d+)m(\b[^)]*)\)/g, (_, minsStr, suffix) => {
+        const total = parseInt(minsStr, 10);
+        if (Number.isNaN(total) || total < 60) return `(${minsStr}m${suffix})`;
+        const h = Math.floor(total / 60);
+        const m = total % 60;
+        return `(${h}h ${m}m${suffix})`;
+    });
+}
+
 function formatWorkDuration(hoursFloat) {
     const val = parseFloat(hoursFloat || 0) || 0;
     const totalMins = Math.max(0, Math.round(val * 60));
@@ -8405,8 +8546,8 @@ async function loadWorkingHours() {
             let detailHtml = '';
             (emp.daily_records || []).forEach(dr => {
                 const sessBadges = (dr.sessions || []).map((s, idx) =>
-                    `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                        <span class="text-orange-600 font-bold mr-1.5">S${idx + 1}:</span> ${escapeWhHtml(s.in_time)} → ${escapeWhHtml(s.out_time)} <span class="ml-1.5 text-slate-500">(${s.duration_hours}h)</span>
+                    `<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-700 shadow-sm">
+                        <span class="text-orange-600 font-bold mr-1.5">S${idx + 1}:</span> ${escapeWhHtml(s.in_time)} → ${escapeWhHtml(s.out_time)} <span class="ml-1.5 text-slate-500">(${escapeWhHtml(formatWorkDuration(s.duration_hours))})</span>
                     </span>`
                 ).join('');
                 const activeBadge = dr.is_currently_in
@@ -8414,11 +8555,11 @@ async function loadWorkingHours() {
                     : '';
 
                 detailHtml += `
-                    <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                         <div class="flex items-center space-x-3">
-                            <span class="font-mono font-bold text-xs text-slate-800 dark:text-slate-200">${escapeWhHtml(dr.date)}</span>
+                            <span class="font-mono font-bold text-xs text-slate-800">${escapeWhHtml(dr.date)}</span>
                             <span class="text-[11px] text-slate-500 font-mono">In: <strong class="text-emerald-600">${escapeWhHtml(dr.first_in)}</strong> • Out: <strong class="text-rose-600">${escapeWhHtml(dr.last_out)}</strong></span>
-                            <span class="text-[11px] font-bold text-orange-600 font-mono">${escapeWhHtml(dr.total_hours_formatted)} (${dr.total_hours}h)</span>
+                            <span class="text-[11px] font-bold text-orange-600 font-mono">${escapeWhHtml(formatWorkDuration(dr.total_hours))}</span>
                         </div>
                         <div class="flex flex-wrap gap-1.5">${sessBadges}${activeBadge}</div>
                     </div>
@@ -8503,6 +8644,23 @@ function exportWorkingHoursCSV() {
     if (shift) params.set('shift', shift);
     window.location.href = `/api/working-hours/export?${params.toString()}`;
 }
+
+document.addEventListener('click', function(e) {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const icon = btn.querySelector('i.fa-rotate, i.fa-rotate-right, i.fa-arrows-rotate');
+    if (!icon) return;
+    icon.classList.add('fa-spin');
+    btn.classList.add('opacity-75');
+    setTimeout(() => {
+        icon.classList.remove('fa-spin');
+        btn.classList.remove('opacity-75');
+    }, 650);
+    const title = (btn.getAttribute('title') || btn.innerText || '').toLowerCase();
+    if (title.includes('refresh') || btn.innerText.trim().toLowerCase() === 'refresh') {
+        showToast('Page data refreshed', 'info');
+    }
+});
 
 document.addEventListener('DOMContentLoaded', function() {
     updateRoiCalc();

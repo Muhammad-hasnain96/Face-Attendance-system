@@ -41,6 +41,12 @@ from .database import (
 
     get_all_employees,
 
+    get_deleted_employees,
+
+    soft_delete_employee,
+
+    restore_employee,
+
     delete_employee,
 
     get_employee_attendance_portal,
@@ -1196,6 +1202,11 @@ def list_employees(request: Request):
     cid = _resolve_company_id(request)
     return get_all_employees(company_id=cid)
 
+@app.get("/api/employees/deleted")
+def list_deleted_employees(request: Request):
+    cid = _resolve_company_id(request)
+    return get_deleted_employees(company_id=cid)
+
 
 
 @app.post("/api/employees")
@@ -1232,7 +1243,13 @@ async def register_employee(
 
         raise HTTPException(status_code=400, detail="Name and Employee ID are required")
 
-    if get_employee_by_id(employee_id, company_id=cid):
+    existing_emp = get_employee_by_id(employee_id, company_id=cid, include_deleted=True)
+    if existing_emp:
+        if existing_emp.get("is_deleted"):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Employee ID '{employee_id}' is in Recently Deleted. Please restore or permanently delete it first."
+            )
         raise HTTPException(
             status_code=409,
             detail=f"Employee ID '{employee_id}' already exists. Please use a unique ID or use Edit / Angles on the existing staff card."
@@ -1427,13 +1444,32 @@ def remove_employee(employee_id: str, request: Request):
     cid = _resolve_company_id(request)
     emp_clean = employee_id.strip().upper()
 
+    soft_delete_employee(emp_clean, company_id=cid)
+
+    EmployeeEmbeddingCache.invalidate(company_id=cid)
+
+    return {"success": True, "message": f"Employee {emp_clean} moved to Recently Deleted"}
+
+
+@app.post("/api/employees/{employee_id}/restore")
+def restore_deleted_employee(employee_id: str, request: Request):
+    cid = _resolve_company_id(request)
+    emp_clean = employee_id.strip().upper()
+
+    restore_employee(emp_clean, company_id=cid)
+    EmployeeEmbeddingCache.invalidate(company_id=cid)
+    return {"success": True, "message": f"Employee {emp_clean} restored"}
+
+
+@app.delete("/api/employees/{employee_id}/permanent")
+def permanently_remove_employee(employee_id: str, request: Request):
+    cid = _resolve_company_id(request)
+    emp_clean = employee_id.strip().upper()
+
     delete_employee(emp_clean, company_id=cid)
-
-    EmployeeEmbeddingCache.invalidate()
-
+    EmployeeEmbeddingCache.invalidate(company_id=cid)
     supabase_sync.sync_delete_record("employees", {"company_id": cid, "employee_id": emp_clean})
-
-    return {"success": True, "message": f"Employee {emp_clean} deleted"}
+    return {"success": True, "message": f"Employee {emp_clean} permanently deleted"}
 
 
 
@@ -1953,6 +1989,10 @@ def get_system_settings(request: Request):
         "entry_camera_id": entry_cam,
         "exit_camera_id": exit_cam,
         "punch_cooldown_minutes": get_setting("punch_cooldown_minutes", "5", company_id=cid),
+        "break_enabled": get_setting("break_enabled", "1", company_id=cid) == "1",
+        "break_start": get_setting("break_start", "13:00", company_id=cid),
+        "break_end": get_setting("break_end", "14:00", company_id=cid),
+        "break_auto_deduct": get_setting("break_auto_deduct", "1", company_id=cid) == "1",
         "supabase_url": get_setting("supabase_url", "", company_id=cid),
         "supabase_key": get_setting("supabase_key", "", company_id=cid),
         "supabase_sync_enabled": get_setting("supabase_sync_enabled", "1", company_id=cid) == "1",
@@ -1992,6 +2032,14 @@ def update_system_settings(data: dict, request: Request):
         update_setting("short_leave_minutes", str(data["short_leave_minutes"]).strip(), company_id=cid)
     if "full_day_hours" in data:
         update_setting("full_day_hours", str(data["full_day_hours"]).strip(), company_id=cid)
+    if "break_enabled" in data:
+        update_setting("break_enabled", "1" if data["break_enabled"] else "0", company_id=cid)
+    if "break_start" in data:
+        update_setting("break_start", str(data["break_start"]).strip(), company_id=cid)
+    if "break_end" in data:
+        update_setting("break_end", str(data["break_end"]).strip(), company_id=cid)
+    if "break_auto_deduct" in data:
+        update_setting("break_auto_deduct", "1" if data["break_auto_deduct"] else "0", company_id=cid)
     if "half_day_hours" in data:
         update_setting("half_day_hours", str(data["half_day_hours"]).strip(), company_id=cid)
     if "punch_cooldown_minutes" in data:
@@ -2040,6 +2088,14 @@ def update_shift_config(data: dict, request: Request):
         update_setting("short_leave_minutes", str(data["short_leave_minutes"]).strip(), company_id=cid)
     if "full_day_hours" in data:
         update_setting("full_day_hours", str(data["full_day_hours"]).strip(), company_id=cid)
+    if "break_enabled" in data:
+        update_setting("break_enabled", "1" if data["break_enabled"] else "0", company_id=cid)
+    if "break_start" in data:
+        update_setting("break_start", str(data["break_start"]).strip(), company_id=cid)
+    if "break_end" in data:
+        update_setting("break_end", str(data["break_end"]).strip(), company_id=cid)
+    if "break_auto_deduct" in data:
+        update_setting("break_auto_deduct", "1" if data["break_auto_deduct"] else "0", company_id=cid)
     if "half_day_hours" in data:
         update_setting("half_day_hours", str(data["half_day_hours"]).strip(), company_id=cid)
     if "entry_camera_id" in data:

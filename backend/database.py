@@ -248,6 +248,8 @@ def init_db():
         ("is_alert", "detection_events", "INTEGER", "0"),
         ("is_alert", "unknown_faces", "INTEGER", "0"),
         ("is_synced", "employees", "INTEGER", "0"),
+        ("is_deleted", "employees", "INTEGER", "0"),
+        ("deleted_at", "employees", "TEXT", "NULL"),
         ("is_synced", "attendance_logs", "INTEGER", "0"),
         ("is_synced", "detection_events", "INTEGER", "0"),
         ("is_synced", "unknown_faces", "INTEGER", "0"),
@@ -418,7 +420,7 @@ def get_all_employees(company_id: Optional[str] = None):
             SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
             FROM employees e
             LEFT JOIN shifts s ON e.assigned_shift_id = s.id
-            WHERE e.company_id = ?
+            WHERE e.company_id = ? AND COALESCE(e.is_deleted, 0) = 0
             ORDER BY e.id DESC
         """, (company_id,))
     else:
@@ -426,22 +428,68 @@ def get_all_employees(company_id: Optional[str] = None):
             SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
             FROM employees e
             LEFT JOIN shifts s ON e.assigned_shift_id = s.id
+            WHERE COALESCE(e.is_deleted, 0) = 0
             ORDER BY e.id DESC
         """)
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
 
-def get_employee_by_id(employee_id: str, company_id: Optional[str] = None):
+def get_deleted_employees(company_id: Optional[str] = None):
     conn = get_connection()
     cursor = conn.cursor()
     if company_id:
-        cursor.execute("SELECT * FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+        cursor.execute("""
+            SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
+            FROM employees e
+            LEFT JOIN shifts s ON e.assigned_shift_id = s.id
+            WHERE e.company_id = ? AND COALESCE(e.is_deleted, 0) = 1
+            ORDER BY e.deleted_at DESC, e.id DESC
+        """, (company_id,))
     else:
-        cursor.execute("SELECT * FROM employees WHERE employee_id = ?", (employee_id,))
+        cursor.execute("""
+            SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
+            FROM employees e
+            LEFT JOIN shifts s ON e.assigned_shift_id = s.id
+            WHERE COALESCE(e.is_deleted, 0) = 1
+            ORDER BY e.deleted_at DESC, e.id DESC
+        """)
+    rows = cursor.fetchall()
+    conn.close()
+    return [dict(r) for r in rows]
+
+def get_employee_by_id(employee_id: str, company_id: Optional[str] = None, include_deleted: bool = False):
+    conn = get_connection()
+    cursor = conn.cursor()
+    del_clause = "" if include_deleted else " AND COALESCE(is_deleted, 0) = 0"
+    if company_id:
+        cursor.execute(f"SELECT * FROM employees WHERE employee_id = ? AND company_id = ?{del_clause}", (employee_id, company_id))
+    else:
+        cursor.execute(f"SELECT * FROM employees WHERE employee_id = ?{del_clause}", (employee_id,))
     row = cursor.fetchone()
     conn.close()
     return dict(row) if row else None
+
+def soft_delete_employee(employee_id: str, company_id: Optional[str] = None):
+    conn = get_connection()
+    cursor = conn.cursor()
+    del_ts = get_pkt_now().strftime("%Y-%m-%d %H:%M:%S")
+    if company_id:
+        cursor.execute("UPDATE employees SET is_deleted = 1, deleted_at = ?, is_synced = 0 WHERE employee_id = ? AND company_id = ?", (del_ts, employee_id, company_id))
+    else:
+        cursor.execute("UPDATE employees SET is_deleted = 1, deleted_at = ?, is_synced = 0 WHERE employee_id = ?", (del_ts, employee_id))
+    conn.commit()
+    conn.close()
+
+def restore_employee(employee_id: str, company_id: Optional[str] = None):
+    conn = get_connection()
+    cursor = conn.cursor()
+    if company_id:
+        cursor.execute("UPDATE employees SET is_deleted = 0, deleted_at = NULL, is_synced = 0 WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+    else:
+        cursor.execute("UPDATE employees SET is_deleted = 0, deleted_at = NULL, is_synced = 0 WHERE employee_id = ?", (employee_id,))
+    conn.commit()
+    conn.close()
 
 def get_all_employee_embeddings(company_id: Optional[str] = None) -> Tuple[List[str], List[str], List[np.ndarray]]:
     conn = get_connection()
@@ -451,14 +499,14 @@ def get_all_employee_embeddings(company_id: Optional[str] = None) -> Tuple[List[
         SELECT ef.employee_id, e.name, ef.embedding
         FROM employee_faces ef
         JOIN employees e ON ef.employee_id = e.employee_id AND ef.company_id = e.company_id
-        WHERE ef.embedding IS NOT NULL AND length(ef.embedding) > 0 AND ef.company_id = ?
+        WHERE ef.embedding IS NOT NULL AND length(ef.embedding) > 0 AND ef.company_id = ? AND COALESCE(e.is_deleted, 0) = 0
         """, (company_id,))
     else:
         cursor.execute("""
         SELECT ef.employee_id, e.name, ef.embedding
         FROM employee_faces ef
         JOIN employees e ON ef.employee_id = e.employee_id AND ef.company_id = e.company_id
-        WHERE ef.embedding IS NOT NULL AND length(ef.embedding) > 0
+        WHERE ef.embedding IS NOT NULL AND length(ef.embedding) > 0 AND COALESCE(e.is_deleted, 0) = 0
         """)
     rows = cursor.fetchall()
     conn.close()
@@ -565,6 +613,7 @@ def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: 
         except Exception:
             return now_dt
 
+    session_intervals = []
     for p in punches:
         ptype = (p["punch_type"] or "IN").upper()
         if ptype == "IN":
@@ -578,6 +627,7 @@ def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: 
                 dt_out = parse_dt(p["timestamp"], p["time"])
                 dur_seconds = max(0.0, (dt_out - dt_in).total_seconds())
                 dur_hours = round(dur_seconds / 3600.0, 2)
+                session_intervals.append((dt_in, dt_out))
                 sessions.append({
                     "in_time": current_in["time"],
                     "out_time": p["time"],
@@ -595,6 +645,7 @@ def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: 
         if comp_dt > dt_in:
             in_prog_seconds = max(0.0, (comp_dt - dt_in).total_seconds())
             in_prog_hours = round(in_prog_seconds / 3600.0, 2)
+            session_intervals.append((dt_in, comp_dt))
 
     completed_hours = round(sum(s["duration_hours"] for s in sessions), 2)
     total_hours = round(completed_hours + in_prog_hours, 2)
@@ -617,6 +668,29 @@ def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: 
             break_minutes += int(diff_mins)
         except Exception:
             pass
+
+    # Official Scheduled Break Window Auto-Deduct (e.g. 13:00 - 14:00)
+    try:
+        brk_enabled = get_setting("break_enabled", "1", company_id=company_id) == "1"
+        brk_auto = get_setting("break_auto_deduct", "1", company_id=company_id) == "1"
+        if brk_enabled and brk_auto and session_intervals:
+            b_start_str = get_setting("break_start", "13:00", company_id=company_id).strip()
+            b_end_str = get_setting("break_end", "14:00", company_id=company_id).strip()
+            b_start_dt = datetime.strptime(f"{date_str} {b_start_str}:00", "%Y-%m-%d %H:%M:%S")
+            b_end_dt = datetime.strptime(f"{date_str} {b_end_str}:00", "%Y-%m-%d %H:%M:%S")
+            if b_end_dt > b_start_dt:
+                overlap_secs = 0.0
+                for iv_start, iv_end in session_intervals:
+                    ov_s = max(iv_start, b_start_dt)
+                    ov_e = min(iv_end, b_end_dt)
+                    if ov_e > ov_s:
+                        overlap_secs += (ov_e - ov_s).total_seconds()
+                if overlap_secs > 0:
+                    deduct_hrs = overlap_secs / 3600.0
+                    total_hours = round(max(0.0, total_hours - deduct_hrs), 2)
+                    break_minutes += int(round(overlap_secs / 60.0))
+    except Exception:
+        pass
 
     tot_mins = int(total_hours * 60)
     h = tot_mins // 60
@@ -1339,9 +1413,11 @@ def calculate_shift_status(punch_time_str: str, punch_type: str = "IN", employee
                 else:
                     status = "On-Time"
             elif diff_mins > half_day_mins:
-                status = f"Late - Half Day ({diff_mins}m)"
+                dur_str = f"{diff_mins // 60}h {diff_mins % 60}m" if diff_mins >= 60 else f"{diff_mins}m"
+                status = f"Late - Half Day ({dur_str})"
             else:
-                status = f"Late ({diff_mins}m)"
+                dur_str = f"{diff_mins // 60}h {diff_mins % 60}m" if diff_mins >= 60 else f"{diff_mins}m"
+                status = f"Late ({dur_str})"
 
             return status, shift_id, shift_name
 
@@ -1382,7 +1458,8 @@ def calculate_shift_status(punch_time_str: str, punch_type: str = "IN", employee
                 status = "Completed Shift"
             else:
                 mins_early = abs(out_diff)
-                status = f"Early Exit ({mins_early}m)"
+                dur_str = f"{mins_early // 60}h {mins_early % 60}m" if mins_early >= 60 else f"{mins_early}m"
+                status = f"Early Exit ({dur_str})"
 
             return status, shift_id, shift_name
 
@@ -1430,6 +1507,20 @@ def check_and_update_short_leaves():
             ORDER BY id ASC LIMIT 1
             """, (emp_id, today, ts_str, cid))
             re_in = cursor.fetchone()
+            brk_enabled = get_setting("break_enabled", "1", company_id=cid) == "1"
+            in_official_break = False
+            b_end_dt = None
+            if brk_enabled:
+                try:
+                    b_start_str = get_setting("break_start", "13:00", company_id=cid).strip()
+                    b_end_str = get_setting("break_end", "14:00", company_id=cid).strip()
+                    b_start_dt = datetime.strptime(f"{today} {b_start_str}:00", "%Y-%m-%d %H:%M:%S")
+                    b_end_dt = datetime.strptime(f"{today} {b_end_str}:00", "%Y-%m-%d %H:%M:%S")
+                    if (b_start_dt - timedelta(minutes=10)) <= out_dt <= b_end_dt:
+                        in_official_break = True
+                except Exception:
+                    pass
+
             if re_in:
                 re_in_ts = re_in["timestamp"]
                 try:
@@ -1437,7 +1528,9 @@ def check_and_update_short_leaves():
                     away_mins = int((re_in_dt - out_dt).total_seconds() / 60.0)
                 except Exception:
                     away_mins = 0
-                if away_mins >= short_leave_thresh:
+                if in_official_break and b_end_dt is not None and re_in_dt <= (b_end_dt + timedelta(minutes=short_leave_thresh)):
+                    new_status = f"Break ({away_mins}m)"
+                elif away_mins >= short_leave_thresh:
                     new_status = f"Short Leave ({away_mins}m)"
                 else:
                     new_status = f"Break ({away_mins}m)"
@@ -1445,6 +1538,8 @@ def check_and_update_short_leaves():
                     cursor.execute("UPDATE attendance_logs SET shift_status = ? WHERE id = ?", (new_status, log_id))
                     conn.commit()
             else:
+                if in_official_break and b_end_dt is not None and now_dt <= (b_end_dt + timedelta(minutes=short_leave_thresh)):
+                    continue
                 mins_since_out = (now_dt - out_dt).total_seconds() / 60.0
                 if mins_since_out >= float(short_leave_thresh):
                     mins_away = int(mins_since_out)
@@ -2185,7 +2280,7 @@ def get_companies() -> List[Dict[str, Any]]:
     cursor = conn.cursor()
     cursor.execute("""
     SELECT c.*,
-           (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id) as employee_count,
+           (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id AND COALESCE(e.is_deleted, 0) = 0) as employee_count,
            (SELECT COUNT(*) FROM camera_configs cam WHERE cam.company_id = c.id) as camera_count,
            (SELECT COUNT(*) FROM shifts s WHERE s.company_id = c.id) as shift_count
     FROM companies c
@@ -2202,7 +2297,7 @@ def get_company_by_id(company_id: str) -> Optional[Dict[str, Any]]:
     cursor = conn.cursor()
     cursor.execute("""
     SELECT c.*,
-           (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id) as employee_count,
+           (SELECT COUNT(*) FROM employees e WHERE e.company_id = c.id AND COALESCE(e.is_deleted, 0) = 0) as employee_count,
            (SELECT COUNT(*) FROM camera_configs cam WHERE cam.company_id = c.id) as camera_count,
            (SELECT COUNT(*) FROM shifts s WHERE s.company_id = c.id) as shift_count
     FROM companies c
