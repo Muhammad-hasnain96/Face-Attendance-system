@@ -1800,28 +1800,32 @@ def get_attendance_logs(date_filter: Optional[str] = None, search: Optional[str]
     conn = get_connection()
     cursor = conn.cursor()
     query = """
-    SELECT id, employee_id, employee_name, camera_id, camera_name, confidence,
-           snapshot_path, snapshot_image, covering_type, punch_type, shift_status, work_hours,
-           shift_id, shift_name, date, time, timestamp, company_id
-    FROM attendance_logs
+    SELECT a.id, a.employee_id, a.employee_name, a.camera_id, a.camera_name, a.confidence,
+           a.snapshot_path, a.snapshot_image, a.covering_type, a.punch_type, a.shift_status, a.work_hours,
+           a.shift_id, a.shift_name, a.date, a.time, a.timestamp, a.company_id,
+           e.photo_path AS employee_photo
+    FROM attendance_logs a
+    LEFT JOIN employees e
+      ON a.employee_id = e.employee_id
+     AND COALESCE(a.company_id, 'default-company') = COALESCE(e.company_id, 'default-company')
     """
     params = []
     conditions = []
     if company_id:
-        conditions.append("company_id = ?")
+        conditions.append("a.company_id = ?")
         params.append(company_id)
     if date_filter:
-        conditions.append("date = ?")
+        conditions.append("a.date = ?")
         params.append(date_filter)
     if search:
-        conditions.append("(employee_name LIKE ? OR employee_id LIKE ?)")
+        conditions.append("(a.employee_name LIKE ? OR a.employee_id LIKE ?)")
         params.extend([f"%{search}%", f"%{search}%"])
     if shift_filter:
-        conditions.append("shift_id = ?")
+        conditions.append("a.shift_id = ?")
         params.append(shift_filter)
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
-    query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
+    query += " ORDER BY a.timestamp DESC, a.id DESC LIMIT ?"
     params.append(limit)
     cursor.execute(query, params)
     rows = cursor.fetchall()

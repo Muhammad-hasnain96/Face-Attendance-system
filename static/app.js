@@ -2572,7 +2572,9 @@ async function loadAttendanceLogs() {
 
         logs.forEach(log => {
 
-            const snapUrl = log.snapshot_image || (log.snapshot_path ? `/snapshots/${log.snapshot_path}` : '');
+            const snapUrl = log.snapshot_image
+                || (log.snapshot_path ? (log.snapshot_path.startsWith('/') ? log.snapshot_path : `/snapshots/${log.snapshot_path}`) : '')
+                || (log.employee_photo ? (log.employee_photo.startsWith('/faces/') ? log.employee_photo : `/faces/${log.employee_photo}`) : '');
 
             const isCheckIn = (log.punch_type || 'IN').toUpperCase() === 'IN';
 
