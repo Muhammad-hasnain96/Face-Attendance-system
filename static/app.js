@@ -8323,6 +8323,14 @@ function formatStatusBadgeMinutes(statusText) {
     });
 }
 
+function formatMinutesHM(totalMins) {
+    const mins = Math.max(0, parseInt(totalMins || 0, 10) || 0);
+    if (mins < 60) return `${mins}m`;
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return `${h}h ${m}m`;
+}
+
 function formatWorkDuration(hoursFloat) {
     const val = parseFloat(hoursFloat || 0) || 0;
     const totalMins = Math.max(0, Math.round(val * 60));
@@ -8595,7 +8603,7 @@ async function loadWorkingHours() {
                     <td class="px-4 py-3.5 font-mono font-bold text-rose-600">${escapeWhHtml(emp.last_out)}</td>
                     <td class="px-4 py-3.5 font-mono">
                         <div class="text-slate-800 font-semibold">${emp.completed_sessions} ${emp.completed_sessions === 1 ? 'session' : 'sessions'}</div>
-                        <div class="text-[10px] text-amber-600">${emp.break_minutes}m break</div>
+                        <div class="text-[10px] text-amber-600">${formatMinutesHM(emp.break_minutes)} break</div>
                     </td>
                     <td class="px-5 py-3.5">
                         <div class="flex items-center justify-between mb-1">
