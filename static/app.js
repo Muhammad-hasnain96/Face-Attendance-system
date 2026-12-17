@@ -2686,12 +2686,7 @@ async function loadAttendanceLogs() {
                 <td class="px-5 py-3.5">${punchBadge}</td>
 
                 <td class="px-5 py-3.5">
-                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                        (log.shift_name || '').includes('Morning') ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' :
-                        ((log.shift_name || '').includes('Evening') ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30' :
-                        ((log.shift_name || '').includes('Night') ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30' :
-                        'bg-orange-500/15 text-orange-400 border border-orange-500/30'))
-                    }">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
                         ${log.shift_name || 'General Shift'}
                     </span>
                 </td>
@@ -3039,8 +3034,8 @@ async function loadAbsentEmployees() {
             const rawShift = emp.assigned_shift_id || 'auto';
             const displayShift = emp.assigned_shift_name || (rawShift.startsWith('gen_') ? 'General Shift' : (rawShift === 'auto' ? 'General Shift' : rawShift));
             const shiftBadge = rawShift !== 'auto'
-                ? `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200">${escapeWhHtml(displayShift)}</span>`
-                : `<span class="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200">General Shift</span>`;
+                ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">${escapeWhHtml(displayShift)}</span>`
+                : `<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">General Shift</span>`;
 
             html += `
                 <tr class="hover:bg-slate-50 transition-colors">
@@ -6058,12 +6053,7 @@ async function loadDailyTimesheet() {
                 <td class="px-5 py-3.5 text-slate-300 text-xs">${emp.department || 'General'}</td>
 
                 <td class="px-5 py-3.5">
-                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                        (emp.shift_name || '').includes('Morning') ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' :
-                        ((emp.shift_name || '').includes('Evening') ? 'bg-amber-500/15 text-amber-400 border border-amber-500/30' :
-                        ((emp.shift_name || '').includes('Night') ? 'bg-indigo-500/15 text-indigo-400 border border-indigo-500/30' :
-                        'bg-orange-500/15 text-orange-400 border border-orange-500/30'))
-                    }">
+                    <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">
                         ${emp.shift_name || 'General Shift'}
                     </span>
                 </td>
@@ -8751,7 +8741,7 @@ async function loadWorkingHours() {
                         </div>
                     </td>
                     <td class="px-4 py-3.5">
-                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-mono font-semibold bg-slate-100 text-slate-700 border border-slate-200">${escapeWhHtml(emp.shift_name || 'General Shift')}</span>
+                        <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap">${escapeWhHtml(emp.shift_name || 'General Shift')}</span>
                     </td>
                     <td class="px-4 py-3.5 font-mono font-bold text-emerald-600">${escapeWhHtml(emp.first_in)}</td>
                     <td class="px-4 py-3.5 font-mono font-bold text-rose-600">${escapeWhHtml(emp.last_out)}</td>
