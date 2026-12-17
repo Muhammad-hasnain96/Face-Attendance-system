@@ -1606,13 +1606,13 @@
 
                     <!-- KPI 2: Staff Present -->
 
-                    <div class="saas-card p-4">
+                    <div onclick="switchTab('attendance')" class="saas-card p-4 cursor-pointer hover:border-emerald-400/70 hover:shadow-md transition-all" title="Open Attendance Log">
 
                         <div class="flex items-center justify-between mb-3">
 
                             <span class="text-xs font-medium text-slate-400">Staff Present</span>
 
-                            <div class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center text-sm">
+                            <div class="w-8 h-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center text-sm">
 
                                 <i class="fa-solid fa-user-check"></i>
 
@@ -1622,7 +1622,7 @@
 
                         <div class="flex items-baseline space-x-2 mb-1">
 
-                            <span id="kpiPresentCount" class="text-2xl font-bold text-white tracking-tight">0</span>
+                            <span id="kpiPresentCount" class="text-2xl font-bold text-slate-900 tracking-tight">0</span>
 
                             <span class="text-xs text-slate-400">/ <span id="kpiTotalStaff">0</span> Enrolled</span>
 
@@ -1630,17 +1630,14 @@
 
                         <div class="flex items-center justify-between text-[11px]">
                             <span class="text-slate-400">Verified Biometrics</span>
-                            <button type="button" onclick="switchTab('absent')" class="font-semibold text-rose-400 hover:text-rose-300 transition flex items-center space-x-1" title="View Absent Staff">
-                                <span id="kpiAbsentCount" class="font-mono">0</span>
-                                <span>Absent →</span>
-                            </button>
+                            <span class="font-semibold text-emerald-600">Logs →</span>
                         </div>
 
                     </div>
 
                     <!-- KPI 3: Cameras Health -->
 
-                    <div class="saas-card p-4">
+                    <div onclick="switchTab('cameras')" class="saas-card p-4 cursor-pointer hover:border-orange-400/70 hover:shadow-md transition-all" title="Open Surveillance Cameras">
 
                         <div class="flex items-center justify-between mb-3">
 
@@ -1656,25 +1653,25 @@
 
                         <div class="flex items-baseline space-x-2 mb-1">
 
-                            <span id="kpiActiveCams" class="text-2xl font-bold text-emerald-400 tracking-tight">0</span>
+                            <span id="kpiActiveCams" class="text-2xl font-bold text-emerald-600 tracking-tight">0</span>
 
-                            <span class="text-xs text-slate-400">/ <span id="kpiTotalCams">3</span> Online</span>
+                            <span class="text-xs text-slate-400">/ <span id="kpiTotalCams">2</span> Online</span>
 
                         </div>
 
-                        <span class="text-[11px] text-emerald-400/80 font-medium">✓ 0ms Bufferless RTSP Capture</span>
+                        <span class="text-[11px] text-emerald-600/90 font-medium">✓ 0ms Bufferless RTSP Capture</span>
 
                     </div>
 
                     <!-- KPI 4: Unknown Visitors -->
 
-                    <div class="saas-card p-4">
+                    <div onclick="switchTab('unknown')" class="saas-card p-4 cursor-pointer hover:border-amber-400/70 hover:shadow-md transition-all" title="Open Unknown Visitors">
 
                         <div class="flex items-center justify-between mb-3">
 
                             <span class="text-xs font-medium text-slate-400">Unknown Faces</span>
 
-                            <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 flex items-center justify-center text-sm">
+                            <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center text-sm">
 
                                 <i class="fa-solid fa-shield-halved"></i>
 
@@ -1684,7 +1681,7 @@
 
                         <div class="flex items-baseline space-x-2 mb-1">
 
-                            <span id="kpiUnknownCount" class="text-2xl font-bold text-amber-400 tracking-tight">0</span>
+                            <span id="kpiUnknownCount" class="text-2xl font-bold text-amber-500 tracking-tight">0</span>
 
                             <span class="text-xs text-slate-400">Detected</span>
 
@@ -1694,17 +1691,17 @@
 
                     </div>
 
-                    <!-- KPI 5: Face Mask Alerts -->
+                    <!-- KPI 5: Absent Staff -->
 
-                    <div class="saas-card p-4">
+                    <div onclick="switchTab('absent')" class="saas-card p-4 cursor-pointer hover:border-rose-400/70 hover:shadow-md transition-all" title="Open Absent Staff Roster">
 
                         <div class="flex items-center justify-between mb-3">
 
-                            <span class="text-xs font-medium text-slate-500">Face Mask Alerts</span>
+                            <span class="text-xs font-medium text-slate-500">Absent Staff</span>
 
                             <div class="w-8 h-8 rounded-lg bg-rose-50 text-rose-600 flex items-center justify-center text-sm border border-rose-100">
 
-                                <i class="fa-solid fa-head-side-mask"></i>
+                                <i class="fa-solid fa-user-xmark"></i>
 
                             </div>
 
@@ -1712,13 +1709,13 @@
 
                         <div class="flex items-baseline space-x-2 mb-1">
 
-                            <span id="kpiAlertCount" class="text-2xl font-bold text-rose-600 tracking-tight">0</span>
+                            <span id="kpiAbsentCount" class="text-2xl font-bold text-rose-600 tracking-tight">0</span>
 
-                            <span class="text-xs text-slate-500">Security Flags</span>
+                            <span class="text-xs text-slate-500">/ <span id="kpiAbsentTotalStaff">0</span> Enrolled</span>
 
                         </div>
 
-                        <span class="text-[11px] text-slate-400" id="kpiAlertSubtext">0 Mask Alerts</span>
+                        <span class="text-[11px] text-rose-600/85 font-medium" id="kpiAbsentSubtext">0% Missing Today →</span>
 
                     </div>
 
@@ -4672,7 +4669,7 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=4.1.6"></script>
+    <script src="/static/app.js?v=4.1.7"></script>
 </body>
 
 </html>

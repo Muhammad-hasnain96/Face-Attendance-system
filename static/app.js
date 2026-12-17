@@ -1927,9 +1927,15 @@ async function loadStats() {
 
         if (totalStaffEl) totalStaffEl.innerText = data.total_employees || 0;
 
+        const totalStaffCount = data.total_employees || 0;
         const absentEl = document.getElementById('kpiAbsentCount');
-        const absentToday = data.absent_today !== undefined ? data.absent_today : Math.max(0, (data.total_employees || 0) - (data.present_today || 0));
+        const absentTotalEl = document.getElementById('kpiAbsentTotalStaff');
+        const absentSubEl = document.getElementById('kpiAbsentSubtext');
+        const absentToday = data.absent_today !== undefined ? data.absent_today : Math.max(0, totalStaffCount - (data.present_today || 0));
+        const absentPct = totalStaffCount > 0 ? ((absentToday / totalStaffCount) * 100).toFixed(1) : '0';
         if (absentEl) absentEl.innerText = absentToday;
+        if (absentTotalEl) absentTotalEl.innerText = totalStaffCount;
+        if (absentSubEl) absentSubEl.innerText = `${absentPct}% Missing Today →`;
 
         const sbAbsent = document.getElementById('sidebarAbsentCount');
         if (sbAbsent) sbAbsent.innerText = absentToday;
@@ -1940,23 +1946,11 @@ async function loadStats() {
 
         if (activeCamsEl) activeCamsEl.innerText = data.active_cameras || 0;
 
-        if (totalCamsEl) totalCamsEl.innerText = data.total_cameras || 3;
+        if (totalCamsEl) totalCamsEl.innerText = data.total_cameras || 2;
 
         const unknownCountEl = document.getElementById('kpiUnknownCount');
 
         if (unknownCountEl) unknownCountEl.innerText = data.unknown_today || 0;
-
-        const alertCountEl = document.getElementById('kpiAlertCount');
-
-        const alertSubEl = document.getElementById('kpiAlertSubtext');
-
-        if (alertCountEl) alertCountEl.innerText = data.security_alerts_today || 0;
-
-        if (alertSubEl) {
-
-            alertSubEl.innerText = `${data.mask_alerts_today || 0} Mask Alert${(data.mask_alerts_today || 0) === 1 ? '' : 's'}`;
-
-        }
 
         // Sidebar Unknown Counter Badge
 

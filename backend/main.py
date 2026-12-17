@@ -2179,7 +2179,8 @@ def get_dashboard_stats(request: Request):
     today_events = get_detection_events(date_filter=today_str, limit=1000, company_id=cid)
     today_unknown = get_unknown_faces(date_filter=today_str, limit=1000, company_id=cid)
 
-    unique_present_today = len(set(log["employee_id"] for log in today_logs))
+    active_emp_ids = set(str(e["employee_id"]) for e in employees)
+    unique_present_today = len(set(str(log["employee_id"]) for log in today_logs if str(log["employee_id"]) in active_emp_ids))
 
     
 
