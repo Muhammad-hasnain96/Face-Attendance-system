@@ -1449,10 +1449,20 @@ def calculate_shift_status(punch_time_str: str, punch_type: str = "IN", employee
 
             # Compare against shift end time
             p_h, p_m = map(int, punch_time_str.split(':')[:2])
+            s_h, s_m = map(int, matched_shift.get("start_time", "09:00").split(':')[:2])
             e_h, e_m = map(int, matched_shift.get("end_time", "18:00").split(':')[:2])
-            out_diff = (p_h * 60 + p_m - (e_h * 60 + e_m)) % 1440
-            if out_diff > 720:
-                out_diff -= 1440
+            p_mins = p_h * 60 + p_m
+            s_mins = s_h * 60 + s_m
+            e_mins = e_h * 60 + e_m
+
+            if e_mins >= s_mins:
+                # Same-day shift (including >12h shifts like 09:00-23:00): direct comparison without wrap-around
+                out_diff = p_mins - e_mins
+            else:
+                # Overnight night shift (e.g. 22:00-06:00)
+                out_diff = (p_mins - e_mins) % 1440
+                if out_diff > 720:
+                    out_diff -= 1440
 
             if out_diff >= 0:
                 status = "Completed Shift"
