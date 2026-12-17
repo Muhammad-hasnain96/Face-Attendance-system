@@ -2549,7 +2549,11 @@ async function loadAttendanceLogs() {
 
         const tbody = document.getElementById('attendanceTableBody');
 
+        window._attendanceLogsMap = {};
+
         if (logs.length === 0) {
+
+            closePunchDetails();
 
             tbody.innerHTML = `
 
@@ -2649,9 +2653,13 @@ async function loadAttendanceLogs() {
 
             }
 
+            window._attendanceLogsMap[String(log.id)] = { log, snapUrl, punchBadge, statusBadge };
+
+            const isSelected = String(window._selectedAttendanceLogId || '') === String(log.id);
+
             html += `
 
-            <tr class="hover:bg-slate-800/30 transition">
+            <tr data-log-id="${log.id}" onclick="selectAttendancePunch('${log.id}')" class="attendance-log-row cursor-pointer hover:bg-orange-50/40 transition border-l-4 ${isSelected ? 'bg-orange-50/70 border-l-orange-500' : 'border-l-transparent'}">
 
                 <td class="px-5 py-3.5">
 
@@ -2724,7 +2732,7 @@ async function loadAttendanceLogs() {
 
                 <td class="px-5 py-3.5 text-right">
 
-                    <button onclick="deleteAttendance(${log.id})" class="text-slate-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-slate-800/80 transition" title="Delete Record">
+                    <button onclick="event.stopPropagation(); deleteAttendance(${log.id})" class="text-slate-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-slate-800/80 transition" title="Delete Record">
 
                         <i class="fa-regular fa-trash-can text-xs"></i>
 
@@ -2738,12 +2746,133 @@ async function loadAttendanceLogs() {
 
         tbody.innerHTML = html;
 
+        if (window._selectedAttendanceLogId && window._attendanceLogsMap[String(window._selectedAttendanceLogId)]) {
+            selectAttendancePunch(window._selectedAttendanceLogId);
+        } else if (window._selectedAttendanceLogId) {
+            closePunchDetails();
+        }
+
     } catch (e) {
 
         console.error("Error loading attendance:", e);
 
     }
 
+}
+
+function formatPunchDateDisplay(dateStr) {
+    if (!dateStr) return '--';
+    const parts = String(dateStr).split('-');
+    if (parts.length !== 3) return dateStr;
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const y = parts[0];
+    const m = parseInt(parts[1], 10);
+    const d = parseInt(parts[2], 10);
+    if (!y || isNaN(m) || isNaN(d) || m < 1 || m > 12) return dateStr;
+    return `${d} ${months[m - 1]} ${y}`;
+}
+
+function selectAttendancePunch(logId) {
+    const entry = window._attendanceLogsMap && window._attendanceLogsMap[String(logId)];
+    if (!entry) return;
+
+    window._selectedAttendanceLogId = String(logId);
+    const { log, snapUrl, punchBadge, statusBadge } = entry;
+
+    document.querySelectorAll('.attendance-log-row').forEach(row => {
+        if (String(row.dataset.logId) === String(logId)) {
+            row.classList.add('bg-orange-50/70', 'border-l-orange-500');
+            row.classList.remove('border-l-transparent');
+        } else {
+            row.classList.remove('bg-orange-50/70', 'border-l-orange-500');
+            row.classList.add('border-l-transparent');
+        }
+    });
+
+    const panel = document.getElementById('attendancePunchDetailPanel');
+    const body = document.getElementById('attendancePunchDetailBody');
+    if (!panel || !body) return;
+
+    const empName = log.employee_name || 'Unknown';
+    const empId = log.employee_id || '--';
+    const sourceLabel = log.camera_name || 'Camera';
+    const isManual = sourceLabel.toLowerCase().includes('manual') || Boolean(log.reason || log.notes);
+    let manualReason = log.reason || log.notes || '';
+    if (!manualReason && (log.shift_status || '').includes(' - ')) {
+        manualReason = log.shift_status.split(' - ').slice(1).join(' - ').trim();
+    }
+    if (!manualReason && isManual) {
+        manualReason = 'Admin manual entry';
+    }
+
+    const avatarHtml = snapUrl
+        ? `<img src="${snapUrl}" class="w-14 h-14 rounded-xl object-cover border border-slate-200 shadow-xs shrink-0" alt="${empName}" onerror="this.style.display='none'">`
+        : `<div class="w-14 h-14 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-400 text-lg shrink-0"><i class="fa-solid fa-user"></i></div>`;
+
+    body.innerHTML = `
+        <div class="flex items-center gap-3.5 pb-4 mb-4 border-b border-slate-100">
+            ${avatarHtml}
+            <div class="min-w-0">
+                <div class="text-base font-bold text-slate-900 truncate">${empName}</div>
+                <div class="text-xs font-mono text-slate-500 mt-0.5">${empId}</div>
+            </div>
+        </div>
+
+        <div class="space-y-3 text-xs">
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Date</span>
+                <span class="font-medium text-slate-800">${formatPunchDateDisplay(log.date)}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Time</span>
+                <span class="font-bold font-mono text-slate-900">${log.time || '--'}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Punch</span>
+                <span>${punchBadge}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Shift</span>
+                <span class="font-medium text-slate-800">${log.shift_name || 'General Shift'}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Source</span>
+                <span class="font-medium text-slate-800 text-right">${sourceLabel}</span>
+            </div>
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Status</span>
+                <span>${statusBadge}</span>
+            </div>
+            ${!isManual && log.confidence ? `
+            <div class="flex items-center justify-between gap-3">
+                <span class="text-slate-500">Accuracy</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">${log.confidence}% match</span>
+            </div>` : ''}
+        </div>
+
+        ${isManual ? `
+        <div class="mt-5 rounded-xl bg-orange-50/70 border border-orange-200/80 p-3.5">
+            <div class="flex items-start gap-2.5">
+                <i class="fa-solid fa-circle-info text-orange-500 text-sm mt-0.5 shrink-0"></i>
+                <div class="min-w-0">
+                    <div class="text-xs font-bold text-orange-700">Manual entry reason</div>
+                    <div class="text-xs text-slate-700 mt-0.5 leading-relaxed">${manualReason}</div>
+                </div>
+            </div>
+        </div>` : ''}
+    `;
+
+    panel.classList.remove('hidden');
+}
+
+function closePunchDetails() {
+    window._selectedAttendanceLogId = null;
+    const panel = document.getElementById('attendancePunchDetailPanel');
+    if (panel) panel.classList.add('hidden');
+    document.querySelectorAll('.attendance-log-row').forEach(row => {
+        row.classList.remove('bg-orange-50/70', 'border-l-orange-500');
+        row.classList.add('border-l-transparent');
+    });
 }
 
 async function deleteAttendance(logId) {

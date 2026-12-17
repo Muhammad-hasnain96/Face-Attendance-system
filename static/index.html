@@ -2013,11 +2013,13 @@
                     </div>
                 </div>
 
-                <!-- View 1: Attendance Punches Ledger Table -->
+                <!-- View 1: Attendance Punches Ledger Table + Side Punch Details -->
 
-                <div id="attendanceLedgerWrapper" class="saas-card overflow-hidden">
+                <div id="attendanceLedgerWrapper" class="flex flex-col lg:flex-row gap-4 items-start">
 
-                    <div class="overflow-x-auto">
+                    <div id="attendanceTableCard" class="saas-card overflow-hidden flex-1 min-w-0 w-full">
+
+                        <div class="overflow-x-auto">
 
                         <table class="w-full text-left text-sm text-slate-300">
 
@@ -2071,7 +2073,21 @@
 
                         </table>
 
+                        </div>
+
                     </div>
+
+                    <!-- Right Side Panel: Punch Details -->
+                    <aside id="attendancePunchDetailPanel" class="hidden w-full lg:w-[340px] xl:w-[360px] shrink-0 saas-card p-5 lg:sticky lg:top-4 transition-all">
+                        <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-slate-100">
+                            <h3 class="text-base font-bold text-slate-900">Punch details</h3>
+                            <button type="button" onclick="closePunchDetails()" class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition" title="Close details">
+                                <i class="fa-solid fa-xmark text-sm"></i>
+                            </button>
+                        </div>
+
+                        <div id="attendancePunchDetailBody"></div>
+                    </aside>
 
                 </div>
 
@@ -4630,7 +4646,7 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=4.2.1"></script>
+    <script src="/static/app.js?v=4.2.2"></script>
 </body>
 
 </html>
