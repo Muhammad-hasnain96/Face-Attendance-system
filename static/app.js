@@ -8470,6 +8470,14 @@ function toggleWorkingHoursRow(empId) {
     const icon = document.getElementById(`wh-chevron-${empId}`);
     if (!detailRow) return;
     const isHidden = detailRow.classList.contains('hidden');
+
+    // Accordion behavior: close any other open detail row first
+    if (isHidden) {
+        document.querySelectorAll('[id^="wh-detail-"]').forEach(el => el.classList.add('hidden'));
+        document.querySelectorAll('[id^="wh-chevron-"]').forEach(el => el.classList.remove('rotate-180'));
+        whExpandedRows.clear();
+    }
+
     detailRow.classList.toggle('hidden', !isHidden);
     if (icon) {
         icon.classList.toggle('rotate-180', isHidden);
