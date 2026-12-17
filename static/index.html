@@ -1377,7 +1377,7 @@
 
         <!-- TOP APPLICATION BAR -->
 
-        <header class="h-16 bg-slate-900/80 border-b border-slate-800/80 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 z-20 shrink-0">
+        <header id="mainTopHeader" class="h-16 bg-slate-900/80 border-b border-slate-800/80 backdrop-blur-md px-3 sm:px-6 flex items-center justify-between gap-2 z-20 shrink-0">
 
             <!-- Mobile Menu Button & Breadcrumbs -->
 
@@ -1942,101 +1942,75 @@
             <!-- TAB 3: ATTENDANCE RECORDS -->
 
             <section id="tab-attendance" class="tab-content hidden space-y-5 pb-16">
-
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-
-                    <div>
-
-                        <h2 class="text-base font-bold text-white">Attendance Activity Ledger</h2>
-
-                        <p class="text-xs text-slate-400">Real-time attendance logs with facial snapshot verification</p>
-
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-2.5">
-
-                        <!-- Active Shift Status Bar Badge -->
-                        <div class="flex items-center space-x-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-300 shadow-sm">
-                            <span class="w-2 h-2 rounded-full bg-orange-500 animate-pulse"></span>
-                            <span class="text-[10px] uppercase font-mono text-slate-400">Shift:</span>
-                            <span id="attLedgerShiftInfo" class="font-mono text-[11px] font-semibold text-white">09:00 - 18:00 (15m Grace)</span>
-                            <button type="button" onclick="openQuickShiftModal()" class="text-orange-500 hover:text-orange-400 text-xs pl-1 transition" title="Change Shift Timings">
-                                <i class="fa-solid fa-gear"></i>
+                <!-- Clean SaaS Header -->
+                <div class="space-y-3">
+                    <!-- Row 1: Title + Primary Actions -->
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900">Attendance Log</h2>
+                            <p class="text-xs text-slate-500">Real-time attendance logs with facial snapshot verification</p>
+                        </div>
+                        <div class="flex items-center gap-2.5 shrink-0">
+                            <button type="button" onclick="exportCurrentAttendanceCSV()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-download text-orange-500"></i>
+                                <span id="txtExportBtn">Export CSV</span>
+                            </button>
+                            <button type="button" onclick="openManualPunchModal('', '')" class="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-plus text-[11px]"></i>
+                                <span>Manual Punch</span>
                             </button>
                         </div>
+                    </div>
 
-                        <!-- View Toggle: Punches Ledger vs Daily Timesheet -->
-
-                        <div class="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-xs">
-
-                            <button onclick="setAttendanceViewMode('ledger')" id="btnViewLedger" class="px-3 py-1.5 rounded-md font-semibold text-white bg-orange-600 shadow-sm transition flex items-center space-x-1.5">
-
-                                <i class="fa-solid fa-list text-[10px]"></i>
-
+                    <!-- Row 2: View Sub-Tabs -->
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="inline-flex items-center rounded-xl bg-white border border-slate-200 p-1 shadow-sm text-xs">
+                            <button type="button" onclick="setAttendanceViewMode('ledger')" id="btnViewLedger" class="px-3.5 py-1.5 rounded-lg font-semibold text-white bg-orange-600 shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-list text-[11px]"></i>
                                 <span>Punches Ledger</span>
-
                             </button>
-
-                            <button onclick="setAttendanceViewMode('timesheet')" id="btnViewTimesheet" class="px-3 py-1.5 rounded-md font-semibold text-slate-400 hover:text-white transition flex items-center space-x-1.5">
-
-                                <i class="fa-solid fa-business-time text-[10px]"></i>
-
+                            <button type="button" onclick="setAttendanceViewMode('timesheet')" id="btnViewTimesheet" class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-calendar-check text-[11px]"></i>
                                 <span>Daily Timesheet</span>
-
                             </button>
-
-                            <button onclick="switchTab('absent')" id="btnViewAbsent" class="px-3 py-1.5 rounded-md font-semibold text-slate-400 hover:text-white transition flex items-center space-x-1.5" title="Switch to Absent Staff Roster">
-
-                                <i class="fa-solid fa-user-xmark text-[10px]"></i>
-
+                            <button type="button" onclick="switchTab('absent')" id="btnViewAbsent" class="px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center space-x-1.5" title="Switch to Absent Staff Roster">
+                                <i class="fa-solid fa-user-xmark text-[11px]"></i>
                                 <span>Absent Staff</span>
-
                             </button>
-
                         </div>
-
-                        <input type="date" id="filterDate" onchange="refreshCurrentAttendanceView()" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500">
-
-                        <!-- Shift Filter Dropdown -->
-                        <div class="relative">
-                            <select id="filterShift" onchange="refreshCurrentAttendanceView()" class="bg-slate-900 border border-slate-800 rounded-lg pl-3 pr-7 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500 appearance-none cursor-pointer">
-                                <option value="">All Shifts (24/7)</option>
-                            </select>
-                            <i class="fa-solid fa-chevron-down absolute right-2.5 top-2.5 text-[9px] text-slate-400 pointer-events-none"></i>
-                        </div>
-
-                        <div class="relative" id="searchAttendanceWrapper">
-
-                            <input type="text" id="searchAttendance" oninput="debounceSearchAttendance()" placeholder="Search staff or ID..." class="bg-slate-900 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500 w-44">
-
-                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2.5 text-slate-500 text-xs"></i>
-
-                        </div>
-
-                        <button onclick="openManualPunchModal('', '')" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-medium shadow-md shadow-emerald-600/20 transition flex items-center space-x-1.5">
-
-                            <i class="fa-solid fa-clipboard-user"></i>
-
-                            <span>Manual Punch</span>
-
-                        </button>
-
-                        <button onclick="exportCurrentAttendanceCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-medium shadow-md shadow-emerald-600/20 transition flex items-center space-x-1.5">
-
-                            <i class="fa-solid fa-file-excel"></i>
-
-                            <span id="txtExportBtn">Export CSV</span>
-
-                        </button>
-
-                        <button onclick="refreshCurrentAttendanceView()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs px-3 py-1.5 rounded-lg border border-slate-800 transition">
-
-                            <i class="fa-solid fa-arrow-rotate-right"></i>
-
-                        </button>
-
                     </div>
 
+                    <!-- Row 3: Unified Filter Strip -->
+                    <div class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2.5">
+                        <div class="flex flex-wrap items-center gap-2.5 flex-1">
+                            <div class="relative flex-1 min-w-[180px] max-w-xs" id="searchAttendanceWrapper">
+                                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                                <input type="text" id="searchAttendance" oninput="debounceSearchAttendance()" placeholder="Search staff or ID..." class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                            </div>
+
+                            <div class="relative">
+                                <select id="filterShift" onchange="refreshCurrentAttendanceView()" class="bg-slate-50 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white appearance-none cursor-pointer transition">
+                                    <option value="">All Shifts (24/7)</option>
+                                </select>
+                                <i class="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] text-slate-400 pointer-events-none"></i>
+                            </div>
+
+                            <input type="date" id="filterDate" onchange="refreshCurrentAttendanceView()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white transition">
+
+                            <button type="button" onclick="refreshCurrentAttendanceView()" class="w-9 h-9 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center transition shadow-sm" title="Refresh Attendance">
+                                <i class="fa-solid fa-arrow-rotate-right text-xs"></i>
+                            </button>
+                        </div>
+
+                        <div class="flex items-center space-x-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs text-slate-700 shrink-0">
+                            <i class="fa-solid fa-gear text-orange-500 text-xs"></i>
+                            <span class="text-[11px] font-semibold text-slate-500">Shift:</span>
+                            <span id="attLedgerShiftInfo" class="font-mono text-[11px] font-semibold text-slate-800">09:00 - 18:00 (15m Grace)</span>
+                            <button type="button" onclick="openQuickShiftModal()" class="text-slate-400 hover:text-orange-600 pl-1 transition" title="Change Shift Timings">
+                                <i class="fa-solid fa-chevron-down text-[10px]"></i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- View 1: Attendance Punches Ledger Table -->
@@ -2161,38 +2135,45 @@
 
             <!-- TAB 3.5: ABSENT STAFF & DEFAULTERS ROSTER -->
             <section id="tab-absent" class="tab-content hidden space-y-5 pb-16">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                    <div>
-                        <h2 class="text-base font-bold text-slate-900 dark:text-white flex items-center space-x-2">
-                            <i class="fa-solid fa-user-xmark text-rose-500"></i>
-                            <span>Absent Staff & Defaulters Roster</span>
-                            <span id="absentBadgeCount" class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 dark:bg-rose-500/20 text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-500/30">0 Absent</span>
-                        </h2>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Enrolled personnel with zero recorded biometric check-in logs for the selected date</p>
+                <!-- Clean SaaS Header -->
+                <div class="space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 flex items-center space-x-2">
+                                <span>Absent Staff</span>
+                                <span id="absentBadgeCount" class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-600 border border-rose-200">0 Absent</span>
+                            </h2>
+                            <p class="text-xs text-slate-500">Enrolled personnel with zero recorded biometric check-in logs for the selected date</p>
+                        </div>
+                        <div class="flex items-center gap-2.5 shrink-0">
+                            <button type="button" onclick="exportAbsentCSV()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-download text-orange-500"></i>
+                                <span>Export CSV</span>
+                            </button>
+                            <button type="button" onclick="openManualPunchModal('', '')" class="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-plus text-[11px]"></i>
+                                <span>Manual Punch</span>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2.5">
-                        <input type="date" id="filterAbsentDate" onchange="loadAbsentEmployees()" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-orange-500">
+                    <div class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center gap-2.5">
+                        <div class="relative flex-1 min-w-[180px] max-w-xs">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="text" id="searchAbsent" oninput="debounceSearchAbsent()" placeholder="Search staff name or ID..." class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                        </div>
 
                         <div class="relative">
-                            <select id="filterAbsentShift" onchange="loadAbsentEmployees()" class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg pl-3 pr-7 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 appearance-none cursor-pointer">
+                            <select id="filterAbsentShift" onchange="loadAbsentEmployees()" class="bg-slate-50 border border-slate-200 rounded-xl pl-3 pr-8 py-2 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white appearance-none cursor-pointer transition">
                                 <option value="">All Shifts</option>
                             </select>
-                            <i class="fa-solid fa-chevron-down absolute right-2.5 top-2.5 text-[9px] text-slate-400 pointer-events-none"></i>
+                            <i class="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] text-slate-400 pointer-events-none"></i>
                         </div>
 
-                        <div class="relative">
-                            <input type="text" id="searchAbsent" oninput="debounceSearchAbsent()" placeholder="Search staff name or ID..." class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-orange-500 w-48">
-                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2.5 text-slate-400 text-xs"></i>
-                        </div>
+                        <input type="date" id="filterAbsentDate" onchange="loadAbsentEmployees()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white transition">
 
-                        <button onclick="exportAbsentCSV()" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-medium shadow-md shadow-emerald-600/20 transition flex items-center space-x-1.5">
-                            <i class="fa-solid fa-file-excel"></i>
-                            <span>Export CSV</span>
-                        </button>
-
-                        <button onclick="loadAbsentEmployees()" class="bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 transition" title="Refresh Absent List">
-                            <i class="fa-solid fa-arrow-rotate-right"></i>
+                        <button type="button" onclick="loadAbsentEmployees()" class="w-9 h-9 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center transition shadow-sm" title="Refresh Absent List">
+                            <i class="fa-solid fa-arrow-rotate-right text-xs"></i>
                         </button>
                     </div>
                 </div>
@@ -2282,58 +2263,53 @@
 
             <!-- TAB: WORKING HOURS & TIMESHEET ANALYTICS -->
             <section id="tab-working-hours" class="tab-content hidden space-y-5 pb-16">
-                <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-                    <div>
-                        <h3 class="text-lg font-bold text-slate-900 flex items-center space-x-2">
-                            <i class="fa-solid fa-business-time text-orange-500"></i>
-                            <span>Employee Working Hours</span>
-                        </h3>
-                        <p class="text-xs text-slate-500 mt-0.5">Net hours worked per employee across all check-in/check-out sessions, breaks &amp; overtime (independent of Early Exit tags).</p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2.5 shrink-0">
-                        <div id="whPresetGroup" class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-                            <button type="button" onclick="setWorkingHoursPreset('today')" id="whPresetToday" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold bg-orange-500 text-white shadow-sm transition">Today</button>
-                            <button type="button" onclick="setWorkingHoursPreset('yesterday')" id="whPresetYesterday" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">Yesterday</button>
-                            <button type="button" onclick="setWorkingHoursPreset('week')" id="whPresetWeek" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">Last 7 Days</button>
-                            <button type="button" onclick="setWorkingHoursPreset('month')" id="whPresetMonth" class="wh-preset-btn px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">This Month</button>
-                        </div>
-                        <button type="button" onclick="exportWorkingHoursCSV()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5 shrink-0">
-                            <i class="fa-solid fa-file-csv"></i>
-                            <span>Export CSV</span>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Filters Bar -->
-                <div class="saas-card p-4">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                <!-- Clean SaaS Header -->
+                <div class="space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div>
-                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Start Date</label>
-                            <input type="date" id="whStartDate" onchange="onWorkingHoursDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                            <h2 class="text-lg font-bold text-slate-900">Working Hours</h2>
+                            <p class="text-xs text-slate-500">Net hours worked per employee across all check-in/check-out sessions, breaks &amp; overtime</p>
                         </div>
-                        <div>
-                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">End Date</label>
-                            <input type="date" id="whEndDate" onchange="onWorkingHoursDateChange()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
-                        </div>
-                        <div>
-                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Search Staff</label>
-                            <div class="relative">
-                                <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400"></i>
-                                <input type="text" id="whSearchInput" oninput="debounceLoadWorkingHours()" placeholder="Name, ID or dept..." class="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
-                            </div>
-                        </div>
-                        <div>
-                            <label class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Shift</label>
-                            <select id="whShiftFilter" onchange="loadWorkingHours()" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 focus:outline-none focus:border-orange-500 focus:bg-white transition">
-                                <option value="">All Shifts</option>
-                            </select>
-                        </div>
-                        <div class="flex space-x-2">
-                            <button type="button" onclick="loadWorkingHours()" class="flex-1 px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold shadow-sm transition flex items-center justify-center space-x-1.5">
-                                <i class="fa-solid fa-rotate"></i>
+                        <div class="flex items-center gap-2.5 shrink-0">
+                            <button type="button" onclick="exportWorkingHoursCSV()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-download text-orange-500"></i>
+                                <span>Export CSV</span>
+                            </button>
+                            <button type="button" onclick="loadWorkingHours()" class="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-500 text-white text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-rotate text-[11px]"></i>
                                 <span>Refresh</span>
                             </button>
                         </div>
+                    </div>
+
+                    <div>
+                        <div id="whPresetGroup" class="inline-flex items-center rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+                            <button type="button" onclick="setWorkingHoursPreset('today')" id="whPresetToday" class="wh-preset-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-orange-500 text-white shadow-sm transition">Today</button>
+                            <button type="button" onclick="setWorkingHoursPreset('yesterday')" id="whPresetYesterday" class="wh-preset-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">Yesterday</button>
+                            <button type="button" onclick="setWorkingHoursPreset('week')" id="whPresetWeek" class="wh-preset-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">Last 7 Days</button>
+                            <button type="button" onclick="setWorkingHoursPreset('month')" id="whPresetMonth" class="wh-preset-btn px-3.5 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition">This Month</button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center gap-2.5">
+                        <div class="relative flex-1 min-w-[180px] max-w-xs">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400"></i>
+                            <input type="text" id="whSearchInput" oninput="debounceLoadWorkingHours()" placeholder="Search staff name, ID or dept..." class="w-full pl-8 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition">
+                        </div>
+                        <div class="relative">
+                            <select id="whShiftFilter" onchange="loadWorkingHours()" class="pl-3 pr-8 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white appearance-none cursor-pointer transition">
+                                <option value="">All Shifts</option>
+                            </select>
+                            <i class="fa-solid fa-chevron-down absolute right-2.5 top-1/2 -translate-y-1/2 text-[9px] text-slate-400 pointer-events-none"></i>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                            <input type="date" id="whStartDate" onchange="onWorkingHoursDateChange()" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white transition" title="Start Date">
+                            <span class="text-xs text-slate-400 font-medium">to</span>
+                            <input type="date" id="whEndDate" onchange="onWorkingHoursDateChange()" class="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white transition" title="End Date">
+                        </div>
+                        <button type="button" onclick="loadWorkingHours()" class="w-9 h-9 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center transition shadow-sm" title="Refresh Working Hours">
+                            <i class="fa-solid fa-arrow-rotate-right text-xs"></i>
+                        </button>
                     </div>
                 </div>
 
@@ -2403,51 +2379,36 @@
             <!-- TAB: SURVEILLANCE EVENTS (PASSAGE & RE-DETECTIONS) -->
 
             <section id="tab-events" class="tab-content hidden space-y-5 pb-16">
-
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-
-                    <div>
-
-                        <h2 class="text-base font-bold text-white flex items-center space-x-2">
-
-                            <span>Surveillance Events Log</span>
-
-                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200/80">Passages & Re-Entries</span>
-
-                        </h2>
-
-                        <p class="text-xs text-slate-400">Chronological history of all movements and camera re-detections (10+ min intervals)</p>
-
+                <!-- Clean SaaS Header -->
+                <div class="space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div>
+                            <h2 class="text-lg font-bold text-slate-900 flex items-center space-x-2">
+                                <span>Events Log</span>
+                                <span class="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-orange-50 text-orange-600 border border-orange-200/80">Passages &amp; Re-Entries</span>
+                            </h2>
+                            <p class="text-xs text-slate-500">Chronological history of all movements and camera re-detections</p>
+                        </div>
+                        <div class="flex items-center gap-2.5 shrink-0">
+                            <button type="button" onclick="exportEventsCSV()" class="px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-semibold shadow-sm transition flex items-center space-x-1.5">
+                                <i class="fa-solid fa-download text-orange-500"></i>
+                                <span>Export CSV</span>
+                            </button>
+                        </div>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2.5">
-
-                        <input type="date" id="filterEventsDate" onchange="loadDetectionEvents()" class="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500">
-
-                        <div class="relative">
-
-                            <input type="text" id="searchEvents" oninput="debounceSearchEvents()" placeholder="Search staff, ID or camera..." class="bg-slate-900 border border-slate-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-orange-500 w-48">
-
-                            <i class="fa-solid fa-magnifying-glass absolute left-2.5 top-2.5 text-slate-500 text-xs"></i>
-
+                    <div class="bg-white border border-slate-200 rounded-2xl p-2.5 shadow-sm flex flex-wrap items-center gap-2.5">
+                        <div class="relative flex-1 min-w-[200px] max-w-sm">
+                            <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs"></i>
+                            <input type="text" id="searchEvents" oninput="debounceSearchEvents()" placeholder="Search staff, ID or camera..." class="w-full bg-slate-50 border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-orange-500 focus:bg-white transition">
                         </div>
 
-                        <button onclick="exportEventsCSV()" class="bg-orange-600 hover:bg-orange-500 text-white text-xs px-3.5 py-1.5 rounded-lg font-medium shadow-md shadow-orange-600/20 transition flex items-center space-x-1.5">
+                        <input type="date" id="filterEventsDate" onchange="loadDetectionEvents()" class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-medium focus:outline-none focus:border-orange-500 focus:bg-white transition">
 
-                            <i class="fa-solid fa-file-excel"></i>
-
-                            <span>Export CSV</span>
-
+                        <button type="button" onclick="loadDetectionEvents()" class="w-9 h-9 rounded-xl bg-white hover:bg-slate-50 text-slate-600 border border-slate-200 flex items-center justify-center transition shadow-sm" title="Refresh Events">
+                            <i class="fa-solid fa-arrow-rotate-right text-xs"></i>
                         </button>
-
-                        <button onclick="loadDetectionEvents()" class="bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs px-3 py-1.5 rounded-lg border border-slate-800 transition">
-
-                            <i class="fa-solid fa-arrow-rotate-right"></i>
-
-                        </button>
-
                     </div>
-
                 </div>
 
                 <!-- Events Table -->
@@ -4669,7 +4630,7 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=4.1.8"></script>
+    <script src="/static/app.js?v=4.2.1"></script>
 </body>
 
 </html>

@@ -1004,9 +1004,9 @@ async function loadMyAttendance() {
 
             const punchBadge = isCheckIn
 
-                ? `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"><i class="fa-solid fa-right-to-bracket mr-1 text-[8px]"></i>IN</span>`
+                ? `<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 whitespace-nowrap"><i class="fa-solid fa-arrow-right text-emerald-600 text-[11px]"></i>Check-in</span>`
 
-                : `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[9px] font-bold bg-rose-50 text-rose-700 border border-rose-200"><i class="fa-solid fa-right-from-bracket mr-1 text-[8px]"></i>OUT</span>`;
+                : `<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 whitespace-nowrap"><i class="fa-solid fa-arrow-right text-rose-500 text-[11px]"></i>Check-out</span>`;
 
             const sStatus = formatStatusBadgeMinutes(log.shift_status || 'On-Time');
 
@@ -1764,6 +1764,15 @@ function switchTab(tabId) {
     if (section) section.classList.remove('hidden');
 
     if (breadcrumb && tabTitles[tabId]) breadcrumb.innerText = tabTitles[tabId];
+
+    const topHeader = document.getElementById('mainTopHeader');
+    if (topHeader) {
+        if (tabId === 'dashboard') {
+            topHeader.classList.remove('md:hidden');
+        } else {
+            topHeader.classList.add('md:hidden');
+        }
+    }
 
     if (tabId === 'companies') { loadCompaniesFleet(); }
     if (tabId === 'subscriptions') { loadSubscriptionRequests(); }
@@ -2574,9 +2583,9 @@ async function loadAttendanceLogs() {
 
             const punchBadge = isCheckIn
 
-                ? `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200"><i class="fa-solid fa-right-to-bracket mr-1 text-[9px]"></i>CHECK-IN</span>`
+                ? `<span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 whitespace-nowrap"><i class="fa-solid fa-arrow-right text-emerald-600 text-xs"></i>Check-in</span>`
 
-                : `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200"><i class="fa-solid fa-right-from-bracket mr-1 text-[9px]"></i>CHECK-OUT</span>`;
+                : `<span class="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 whitespace-nowrap"><i class="fa-solid fa-arrow-right text-rose-500 text-xs"></i>Check-out</span>`;
 
             const sStatus = formatStatusBadgeMinutes(log.shift_status || 'On-Time');
 
@@ -5754,13 +5763,13 @@ function setAttendanceViewMode(mode) {
 
         if (btnLedger) {
 
-            btnLedger.className = 'px-3 py-1.5 rounded-md font-semibold text-slate-400 hover:text-white transition flex items-center space-x-1.5';
+            btnLedger.className = 'px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center space-x-1.5';
 
         }
 
         if (btnTimesheet) {
 
-            btnTimesheet.className = 'px-3 py-1.5 rounded-md font-semibold text-white bg-orange-600 shadow-sm transition flex items-center space-x-1.5';
+            btnTimesheet.className = 'px-3.5 py-1.5 rounded-lg font-semibold text-white bg-orange-600 shadow-sm transition flex items-center space-x-1.5';
 
         }
 
@@ -5778,13 +5787,13 @@ function setAttendanceViewMode(mode) {
 
         if (btnLedger) {
 
-            btnLedger.className = 'px-3 py-1.5 rounded-md font-semibold text-white bg-orange-600 shadow-sm transition flex items-center space-x-1.5';
+            btnLedger.className = 'px-3.5 py-1.5 rounded-lg font-semibold text-white bg-orange-600 shadow-sm transition flex items-center space-x-1.5';
 
         }
 
         if (btnTimesheet) {
 
-            btnTimesheet.className = 'px-3 py-1.5 rounded-md font-semibold text-slate-400 hover:text-white transition flex items-center space-x-1.5';
+            btnTimesheet.className = 'px-3.5 py-1.5 rounded-lg font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-50 transition flex items-center space-x-1.5';
 
         }
 
