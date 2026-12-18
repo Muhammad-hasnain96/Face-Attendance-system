@@ -1938,8 +1938,8 @@ def get_attendance_logs(date_filter: Optional[str] = None, search: Optional[str]
         conditions.append("a.date = ?")
         params.append(date_filter)
     if search:
-        conditions.append("(a.employee_name LIKE ? OR a.employee_id LIKE ?)")
-        params.extend([f"%{search}%", f"%{search}%"])
+        conditions.append("(a.employee_name LIKE ? OR a.employee_id LIKE ? OR COALESCE(e.department, '') LIKE ?)")
+        params.extend([f"%{search}%", f"%{search}%", f"%{search}%"])
     if shift_filter:
         conditions.append("a.shift_id = ?")
         params.append(shift_filter)
@@ -1988,22 +1988,32 @@ def is_in_event_cooldown(employee_id: str, cooldown_minutes: int = 5, company_id
     cursor = conn.cursor()
     if company_id:
         cursor.execute("SELECT timestamp FROM detection_events WHERE employee_id = ? AND company_id = ? ORDER BY id DESC LIMIT 1", (employee_id, company_id))
+        ev_row = cursor.fetchone()
+        cursor.execute("SELECT timestamp FROM attendance_logs WHERE employee_id = ? AND company_id = ? ORDER BY id DESC LIMIT 1", (employee_id, company_id))
+        att_row = cursor.fetchone()
     else:
         cursor.execute("SELECT timestamp FROM detection_events WHERE employee_id = ? ORDER BY id DESC LIMIT 1", (employee_id,))
-    row = cursor.fetchone()
+        ev_row = cursor.fetchone()
+        cursor.execute("SELECT timestamp FROM attendance_logs WHERE employee_id = ? ORDER BY id DESC LIMIT 1", (employee_id,))
+        att_row = cursor.fetchone()
     conn.close()
-    if not row or not row["timestamp"]:
-        return False
-    try:
-        last_time_str = row["timestamp"]
-        if "T" in last_time_str:
-            last_time = datetime.fromisoformat(last_time_str)
-        else:
-            last_time = datetime.strptime(last_time_str, "%Y-%m-%d %H:%M:%S")
-        diff = (datetime.now() - last_time).total_seconds() / 60.0
-        return diff < cooldown_minutes
-    except Exception:
-        return False
+
+    now_pkt = get_pkt_now().replace(tzinfo=None)
+    for row, min_mins in ((ev_row, cooldown_minutes), (att_row, max(2, cooldown_minutes))):
+        if not row or not row["timestamp"]:
+            continue
+        try:
+            last_time_str = row["timestamp"]
+            if "T" in last_time_str:
+                last_time = datetime.fromisoformat(last_time_str).replace(tzinfo=None)
+            else:
+                last_time = datetime.strptime(last_time_str[:19], "%Y-%m-%d %H:%M:%S")
+            diff = (now_pkt - last_time).total_seconds() / 60.0
+            if diff < min_mins:
+                return True
+        except Exception:
+            continue
+    return False
 
 def log_detection_event(
     employee_id: str,
@@ -2060,24 +2070,27 @@ def get_detection_events(date_filter: Optional[str] = None, search: Optional[str
     conn = get_connection()
     cursor = conn.cursor()
     query = """
-    SELECT id, employee_id, employee_name, camera_id, camera_name, confidence,
-           snapshot_path, snapshot_image, covering_type, is_alert, date, time, event_type, timestamp, company_id
-    FROM detection_events
+    SELECT d.id, d.employee_id, d.employee_name, d.camera_id, d.camera_name, d.confidence,
+           d.snapshot_path, d.snapshot_image, d.covering_type, d.is_alert, d.date, d.time, d.event_type, d.timestamp, d.company_id
+    FROM detection_events d
+    LEFT JOIN employees e
+      ON d.employee_id = e.employee_id
+     AND COALESCE(d.company_id, 'default-company') = COALESCE(e.company_id, 'default-company')
     """
     params = []
     conditions = []
     if company_id:
-        conditions.append("company_id = ?")
+        conditions.append("d.company_id = ?")
         params.append(company_id)
     if date_filter:
-        conditions.append("date = ?")
+        conditions.append("d.date = ?")
         params.append(date_filter)
     if search:
-        conditions.append("(employee_name LIKE ? OR employee_id LIKE ?)")
-        params.extend([f"%{search}%", f"%{search}%"])
+        conditions.append("(d.employee_name LIKE ? OR d.employee_id LIKE ? OR COALESCE(e.department, '') LIKE ? OR d.camera_name LIKE ?)")
+        params.extend([f"%{search}%", f"%{search}%", f"%{search}%", f"%{search}%"])
     if conditions:
         query += " WHERE " + " AND ".join(conditions)
-    query += " ORDER BY timestamp DESC, id DESC LIMIT ?"
+    query += " ORDER BY d.timestamp DESC, d.id DESC LIMIT ?"
     params.append(limit)
     cursor.execute(query, params)
     rows = cursor.fetchall()

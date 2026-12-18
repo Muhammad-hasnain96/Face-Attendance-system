@@ -381,24 +381,7 @@ class CameraStream:
                                             punch_type="IN",
                                             company_id=self.company_id
                                         )
-                                        ev_title = f"Check-In ({s_status})"
-                                        if track.covering_type != "Normal":
-                                            ev_title += f" [{track.covering_type}]"
-
-                                        log_detection_event(
-                                            employee_id=track.employee_id,
-                                            employee_name=track.recognized_name,
-                                            camera_id=self.cam_id,
-                                            camera_name=self.name,
-                                            confidence=track.confidence,
-                                            snapshot_path=snap_name,
-                                            event_type=ev_title,
-                                            snapshot_image=snap_b64,
-                                            covering_type=track.covering_type,
-                                            is_alert=0,
-                                            company_id=self.company_id
-                                        )
-                                        print(f" -> [Gate Control] Successfully marked CHECK-IN for {track.recognized_name} ({track.employee_id}) on {self.name}")
+                                        print(f" -> [Gate Control] Successfully marked CHECK-IN for {track.recognized_name} ({track.employee_id}) on {self.name} ({s_status})")
                                         is_punched = True
 
                                 elif is_exit_cam:
@@ -424,24 +407,7 @@ class CameraStream:
                                             punch_type="OUT",
                                             company_id=self.company_id
                                         )
-                                        ev_title = f"Check-Out ({s_status} • {w_hrs}h worked)"
-                                        if track.covering_type != "Normal":
-                                            ev_title += f" [{track.covering_type}]"
-
-                                        log_detection_event(
-                                            employee_id=track.employee_id,
-                                            employee_name=track.recognized_name,
-                                            camera_id=self.cam_id,
-                                            camera_name=self.name,
-                                            confidence=track.confidence,
-                                            snapshot_path=snap_name,
-                                            event_type=ev_title,
-                                            snapshot_image=snap_b64,
-                                            covering_type=track.covering_type,
-                                            is_alert=0,
-                                            company_id=self.company_id
-                                        )
-                                        print(f" -> [Gate Control] Successfully marked CHECK-OUT for {track.recognized_name} ({track.employee_id}) on {self.name} (Work: {w_hrs}h)")
+                                        print(f" -> [Gate Control] Successfully marked CHECK-OUT for {track.recognized_name} ({track.employee_id}) on {self.name} (Work: {w_hrs}h, {s_status})")
                                         is_punched = True
                                     else:
                                         if last_punch is None:

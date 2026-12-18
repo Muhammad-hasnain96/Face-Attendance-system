@@ -6191,7 +6191,7 @@ function filterStaffDirectory() {
 
     const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
 
-    const cards = document.querySelectorAll('#employeesGrid > div.saas-card');
+    const cards = document.querySelectorAll('#employeesGrid > div.saas-card, #deletedEmployeesGrid > div.saas-card');
 
     cards.forEach(card => {
 
