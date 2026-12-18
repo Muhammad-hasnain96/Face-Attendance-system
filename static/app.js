@@ -3831,6 +3831,19 @@ async function openEditStaffModal(empId) {
     document.getElementById('editStaffName').value = emp.name || '';
     document.getElementById('editStaffDept').value = emp.department || 'General';
 
+    const idBadge = document.getElementById('editStaffIdBadge');
+    const dispName = document.getElementById('editStaffDisplayName');
+    const avatarBox = document.getElementById('editStaffAvatarBox');
+    if (idBadge) idBadge.innerText = emp.employee_id;
+    if (dispName) dispName.innerText = emp.name || emp.employee_id;
+    if (avatarBox) {
+        const initial = (emp.name || 'E').charAt(0).toUpperCase();
+        const photoUrl = emp.photo_path ? (emp.photo_path.startsWith('/faces/') ? emp.photo_path : `/faces/${emp.photo_path}`) : '';
+        avatarBox.innerHTML = photoUrl
+            ? `<img src="${photoUrl}" alt="${emp.name || ''}" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='<span class=\\'font-bold text-2xl text-orange-600\\'>${initial}</span>'">`
+            : `<span class="font-bold text-2xl text-orange-600">${initial}</span>`;
+    }
+
     const shiftSel = document.getElementById('editStaffShift');
     if (shiftSel) {
         let opts = '<option value="auto">Auto / Flexible (Automatic Arrival Matching)</option>';
