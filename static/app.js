@@ -995,7 +995,7 @@ async function loadMyAttendance() {
 
                 <tr>
 
-                    <td colspan="8" class="py-10 text-center text-slate-500">
+                    <td colspan="7" class="py-10 text-center text-slate-500">
 
                         <i class="fa-solid fa-clipboard-check text-2xl text-slate-600 mb-2"></i>
 
@@ -1055,47 +1055,42 @@ async function loadMyAttendance() {
 
             }
 
+            const isManual = (log.camera_name || '').toLowerCase().includes('manual') || (Number(log.confidence || 0) <= 1);
+            const accBadge = isManual
+                ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200 whitespace-nowrap">Manual</span>`
+                : `<span class="px-2 py-0.5 rounded-full font-mono text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">${log.confidence}% match</span>`;
+
             html += `
 
-                <tr class="hover:bg-slate-900/50 transition">
+                <tr class="hover:bg-orange-50/30 transition">
 
-                    <td class="py-3 px-3 font-mono font-medium text-slate-300">${log.date}</td>
+                    <td class="py-3 px-4 font-mono font-medium text-slate-700 whitespace-nowrap">${log.date}</td>
 
-                    <td class="py-3 px-3 font-mono font-bold text-orange-600">${log.time}</td>
+                    <td class="py-3 px-4 font-mono font-bold text-orange-600 whitespace-nowrap">${log.time}</td>
 
-                    <td class="py-3 px-3">${punchBadge}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">${punchBadge}</td>
 
-                    <td class="py-3 px-3">${statusBadge}</td>
+                    <td class="py-3 px-4 whitespace-nowrap">${statusBadge}</td>
 
-                    <td class="py-3 px-3 text-slate-300">
+                    <td class="py-3 px-4 text-slate-700 whitespace-nowrap">
 
-                        <i class="fa-solid fa-video text-slate-500 text-[10px] mr-1"></i>
+                        <i class="fa-solid fa-video text-slate-400 text-[10px] mr-1"></i>
 
                         <span>${log.camera_name}</span>
 
                     </td>
 
-                    <td class="py-3 px-3">
+                    <td class="py-3 px-4 whitespace-nowrap">
 
-                        ${getCoveringBadge(log.covering_type)}
-
-                    </td>
-
-                    <td class="py-3 px-3">
-
-                        <span class="px-2 py-0.5 rounded font-mono text-[11px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-
-                            ${log.confidence}% match
-
-                        </span>
+                        ${accBadge}
 
                     </td>
 
-                    <td class="py-3 px-3 text-right">
+                    <td class="py-3 px-4 text-right whitespace-nowrap">
 
                         ${snapImg ? `
 
-                            <button onclick="openSnapshotModal('${snapImg}', 'Verified Attendance: ${log.date} ${log.time}', '${log.camera_name} • Confidence: ${log.confidence}%')" class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] border border-slate-700 transition" title="View Snapshot">
+                            <button onclick="openSnapshotModal('${snapImg}', 'Verified Attendance: ${log.date} ${log.time}', '${log.camera_name} • ${isManual ? 'Manual Entry' : `Accuracy: ${log.confidence}%`}')" class="inline-flex items-center space-x-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-medium border border-slate-200 transition" title="View Snapshot">
 
                                 <i class="fa-regular fa-image text-orange-500"></i>
 
@@ -1103,7 +1098,7 @@ async function loadMyAttendance() {
 
                             </button>
 
-                        ` : `<span class="text-slate-600 text-[11px]">No photo</span>`}
+                        ` : `<span class="text-slate-400 text-[11px]">No photo</span>`}
 
                     </td>
 
@@ -2696,9 +2691,10 @@ async function loadAttendanceLogs() {
 
                 </td>
 
-                <td class="px-5 py-3.5 font-bold text-white">${log.employee_name}</td>
-
-                <td class="px-5 py-3.5 font-mono text-orange-600 font-semibold">${log.employee_id}</td>
+                <td class="px-5 py-3.5">
+                    <div class="font-bold text-slate-900 whitespace-nowrap">${log.employee_name}</div>
+                    <div class="text-[11px] font-mono text-orange-600 font-semibold mt-0.5">${log.employee_id}</div>
+                </td>
 
                 <td class="px-5 py-3.5">${punchBadge}</td>
 
@@ -3061,12 +3057,9 @@ async function loadAbsentEmployees() {
                             ${avatarHtml}
                             <div class="text-left">
                                 <span class="font-bold text-slate-900 text-xs block whitespace-nowrap" title="${safeName}">${emp.name || 'Staff Member'}</span>
-                                <span class="text-[10px] text-slate-500 font-mono block leading-tight mt-0.5 whitespace-nowrap">${emp.company_id || ''}</span>
+                                <span class="text-[11px] text-orange-600 font-mono font-semibold block leading-tight mt-0.5 whitespace-nowrap">${emp.employee_id || ''}</span>
                             </div>
                         </div>
-                    </td>
-                    <td class="px-5 py-3.5 font-mono font-bold text-xs text-orange-600 dark:text-orange-400">
-                        #${emp.employee_id || ''}
                     </td>
                     <td class="px-5 py-3.5 text-xs font-medium text-slate-700 dark:text-slate-300">
                         ${emp.department || 'General'}
@@ -3212,9 +3205,10 @@ async function loadDetectionEvents() {
 
                 </td>
 
-                <td class="px-5 py-3 font-bold text-white">${ev.employee_name}</td>
-
-                <td class="px-5 py-3 font-mono text-orange-600 font-semibold">${ev.employee_id}</td>
+                <td class="px-5 py-3">
+                    <div class="font-bold text-slate-900 whitespace-nowrap">${ev.employee_name}</div>
+                    <div class="text-[11px] font-mono text-orange-600 font-semibold mt-0.5">${ev.employee_id}</div>
+                </td>
 
                 <td class="px-5 py-3 text-slate-300">
 
