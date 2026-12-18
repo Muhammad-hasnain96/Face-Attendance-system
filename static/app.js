@@ -8696,6 +8696,15 @@ async function loadWorkingHours() {
                 ? `<span class="text-[10px] text-emerald-600 font-mono font-bold">+${emp.overtime_hours}h OT</span>`
                 : (emp.deficit_hours > 0 ? `<span class="text-[10px] text-slate-400 font-mono">-${emp.deficit_hours}h vs ${emp.required_hours}h</span>` : `<span class="text-[10px] text-emerald-600 font-mono">Target Met</span>`);
 
+            const photoUrl = emp.photo_path ? (emp.photo_path.startsWith('/faces/') ? emp.photo_path : `/faces/${emp.photo_path}`) : '';
+            const initialChar = escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase());
+            const whAvatar = photoUrl
+                ? `<div class="w-9 h-9 rounded-xl overflow-hidden bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">
+                        <img src="${escapeWhHtml(photoUrl)}" alt="${escapeWhHtml(emp.name)}" class="w-full h-full object-cover" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
+                        <span style="display:none;" class="w-full h-full items-center justify-center font-bold text-xs text-orange-600">${initialChar}</span>
+                   </div>`
+                : `<div class="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">${initialChar}</div>`;
+
             const displayTotalDur = formatWorkDuration(emp.total_hours);
             const isSelected = String(window._selectedWhDomId || '') === String(domId);
 
