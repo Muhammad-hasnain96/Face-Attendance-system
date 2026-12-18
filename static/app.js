@@ -8635,6 +8635,8 @@ async function loadWorkingHours() {
         const employees = data.employees || [];
         const isDaily = summary.mode === 'daily';
 
+        window._whEmployeesMap = {};
+
         const inHdr = document.getElementById('whColInHeader');
         const outHdr = document.getElementById('whColOutHeader');
         if (inHdr) inHdr.innerText = isDaily ? 'First In' : 'Days Worked';
@@ -8655,9 +8657,10 @@ async function loadWorkingHours() {
         if (kpiEarly) kpiEarly.innerText = `${summary.early_exit_count || 0} Early Exits`;
 
         if (employees.length === 0) {
+            closeWhBreakdown();
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="8" class="text-center py-14 text-slate-500">
+                    <td colspan="7" class="text-center py-14 text-slate-500">
                         <i class="fa-solid fa-business-time text-3xl mb-2 text-slate-400"></i>
                         <p class="font-medium">No working hours recorded for the selected period.</p>
                     </td>
@@ -8670,6 +8673,7 @@ async function loadWorkingHours() {
         employees.forEach(emp => {
             const safeId = escapeWhHtml(emp.employee_id);
             const domId = String(emp.employee_id).replace(/[^a-zA-Z0-9_-]/g, '_');
+            window._whEmployeesMap[domId] = emp;
             const pct = emp.required_hours > 0 ? Math.min(100, Math.round((emp.total_hours / emp.required_hours) * 100)) : 0;
             const barColor = pct >= 100 ? 'bg-emerald-500' : (pct >= 50 ? 'bg-orange-500' : 'bg-rose-500');
 
@@ -8692,45 +8696,11 @@ async function loadWorkingHours() {
                 ? `<span class="text-[10px] text-emerald-600 font-mono font-bold">+${emp.overtime_hours}h OT</span>`
                 : (emp.deficit_hours > 0 ? `<span class="text-[10px] text-slate-400 font-mono">-${emp.deficit_hours}h vs ${emp.required_hours}h</span>` : `<span class="text-[10px] text-emerald-600 font-mono">Target Met</span>`);
 
-            const isExpanded = whExpandedRows.has(domId);
-
-            // Build breakdown cards (sessions for daily, day-by-day for range)
-            let detailHtml = '';
-            (emp.daily_records || []).forEach(dr => {
-                const sessBadges = (dr.sessions || []).map((s, idx) =>
-                    `<span class="inline-flex items-center px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-mono text-slate-700 shadow-sm">
-                        <span class="text-orange-600 font-bold mr-1.5">S${idx + 1}:</span> ${escapeWhHtml(s.in_time)} → ${escapeWhHtml(s.out_time)} <span class="ml-1.5 text-slate-500">(${escapeWhHtml(formatWorkDuration(s.duration_hours))})</span>
-                    </span>`
-                ).join('');
-                const activeBadge = dr.is_currently_in
-                    ? `<span class="inline-flex items-center px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-mono text-emerald-700">Live session in progress</span>`
-                    : '';
-
-                detailHtml += `
-                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                        <div class="flex items-center space-x-3">
-                            <span class="font-mono font-bold text-xs text-slate-800">${escapeWhHtml(dr.date)}</span>
-                            <span class="text-[11px] text-slate-500 font-mono">In: <strong class="text-emerald-600">${escapeWhHtml(dr.first_in)}</strong> • Out: <strong class="text-rose-600">${escapeWhHtml(dr.last_out)}</strong></span>
-                            <span class="text-[11px] font-bold text-orange-600 font-mono">${escapeWhHtml(formatWorkDuration(dr.total_hours))}</span>
-                        </div>
-                        <div class="flex flex-wrap gap-1.5">${sessBadges}${activeBadge}</div>
-                    </div>
-                `;
-            });
-
-            const photoUrl = emp.photo_path ? (emp.photo_path.startsWith('/faces/') ? emp.photo_path : `/faces/${emp.photo_path}`) : '';
-            const initialChar = escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase());
-            const whAvatar = photoUrl
-                ? `<div class="w-9 h-9 rounded-xl overflow-hidden bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">
-                        <img src="${escapeWhHtml(photoUrl)}" alt="${escapeWhHtml(emp.name)}" class="w-full h-full object-cover" onerror="this.style.display='none'; if(this.nextElementSibling) this.nextElementSibling.style.display='flex';">
-                        <span style="display:none;" class="w-full h-full items-center justify-center font-bold text-xs text-orange-600">${initialChar}</span>
-                   </div>`
-                : `<div class="w-9 h-9 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-xs shrink-0">${initialChar}</div>`;
-
             const displayTotalDur = formatWorkDuration(emp.total_hours);
+            const isSelected = String(window._selectedWhDomId || '') === String(domId);
 
             html += `
-                <tr class="hover:bg-orange-50/40 transition cursor-pointer" onclick="toggleWorkingHoursRow('${domId}')">
+                <tr data-wh-id="${domId}" class="wh-employee-row cursor-pointer hover:bg-orange-50/40 transition border-l-4 ${isSelected ? 'bg-orange-50/70 border-l-orange-500' : 'border-l-transparent'}" onclick="selectWorkingHoursEmployee('${domId}')">
                     <td class="px-5 py-3.5">
                         <div class="flex items-center space-x-2.5">
                             ${whAvatar}
@@ -8762,28 +8732,195 @@ async function loadWorkingHours() {
                         ${statusPill}
                         ${earlyTag}
                     </td>
-                    <td class="px-4 py-3.5 text-right">
-                        <button type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold inline-flex items-center space-x-1 transition">
-                            <span>Details</span>
-                            <i id="wh-chevron-${domId}" class="fa-solid fa-chevron-down text-[9px] transition-transform ${isExpanded ? 'rotate-180' : ''}"></i>
-                        </button>
-                    </td>
-                </tr>
-                <tr id="wh-detail-${domId}" class="${isExpanded ? '' : 'hidden'} bg-slate-50/70 dark:bg-slate-950/40">
-                    <td colspan="8" class="px-5 py-3 space-y-2">${detailHtml}</td>
                 </tr>
             `;
         });
 
         tbody.innerHTML = html;
+
+        if (window._selectedWhDomId && window._whEmployeesMap[String(window._selectedWhDomId)]) {
+            selectWorkingHoursEmployee(window._selectedWhDomId);
+        } else if (window._selectedWhDomId) {
+            closeWhBreakdown();
+        }
     } catch (e) {
         console.error('Error loading working hours:', e);
         tbody.innerHTML = `
             <tr>
-                <td colspan="8" class="text-center py-10 text-rose-500">Failed to load working hours: ${escapeWhHtml(e.message)}</td>
+                <td colspan="7" class="text-center py-10 text-rose-500">Failed to load working hours: ${escapeWhHtml(e.message)}</td>
             </tr>
         `;
     }
+}
+
+function formatCompactDuration(hoursFloat) {
+    const val = parseFloat(hoursFloat || 0) || 0;
+    const totalMins = Math.max(0, Math.round(val * 60));
+    if (totalMins < 60) return `${totalMins}m`;
+    const h = Math.floor(totalMins / 60);
+    const m = totalMins % 60;
+    return m > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${h}h`;
+}
+
+function selectWorkingHoursEmployee(domId) {
+    const emp = window._whEmployeesMap && window._whEmployeesMap[String(domId)];
+    if (!emp) return;
+
+    window._selectedWhDomId = String(domId);
+
+    document.querySelectorAll('.wh-employee-row').forEach(row => {
+        if (String(row.dataset.whId) === String(domId)) {
+            row.classList.add('bg-orange-50/70', 'border-l-orange-500');
+            row.classList.remove('border-l-transparent');
+        } else {
+            row.classList.remove('bg-orange-50/70', 'border-l-orange-500');
+            row.classList.add('border-l-transparent');
+        }
+    });
+
+    const panel = document.getElementById('whDetailPanel');
+    const body = document.getElementById('whDetailBody');
+    if (!panel || !body) return;
+
+    const photoUrl = emp.photo_path ? (emp.photo_path.startsWith('/faces/') ? emp.photo_path : `/faces/${emp.photo_path}`) : '';
+    const initialChar = escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase());
+    const avatarHtml = photoUrl
+        ? `<img src="${escapeWhHtml(photoUrl)}" alt="${escapeWhHtml(emp.name)}" class="w-11 h-11 rounded-xl object-cover border border-slate-200 shadow-xs shrink-0" onerror="this.style.display='none'">`
+        : `<div class="w-11 h-11 rounded-xl bg-orange-50 text-orange-600 border border-orange-200/80 flex items-center justify-center font-bold text-sm shrink-0">${initialChar}</div>`;
+
+    const reqHrs = parseFloat(emp.required_hours || 8) || 8;
+    const totHrs = parseFloat(emp.total_hours || 0) || 0;
+    const pct = reqHrs > 0 ? Math.min(100, Math.round((totHrs / reqHrs) * 100)) : 0;
+    const pctColor = pct >= 100 ? 'text-emerald-600' : 'text-orange-600';
+    const barFill = pct >= 100 ? 'bg-emerald-500' : 'bg-orange-500';
+
+    let subNote = '';
+    if (emp.overtime_hours > 0) {
+        subNote = `+${formatCompactDuration(emp.overtime_hours)} overtime`;
+    } else if (emp.deficit_hours > 0) {
+        subNote = `${formatCompactDuration(emp.deficit_hours)} remaining`;
+    } else {
+        subNote = 'Target met';
+    }
+
+    const dailyRecords = emp.daily_records || [];
+    const showDateHeader = dailyRecords.length > 1;
+    let completedCount = 0;
+    let liveCount = 0;
+    let sessionRowsHtml = '';
+    let sessionIdx = 0;
+
+    dailyRecords.forEach(dr => {
+        const daySessions = dr.sessions || [];
+        const hasLive = Boolean(dr.is_currently_in);
+        if (daySessions.length === 0 && !hasLive) return;
+
+        if (showDateHeader) {
+            sessionRowsHtml += `
+                <tr class="bg-slate-100/70">
+                    <td colspan="4" class="px-3 py-1.5 text-[10px] font-bold font-mono text-slate-600 uppercase tracking-wide">${escapeWhHtml(dr.date)}</td>
+                </tr>
+            `;
+        }
+
+        daySessions.forEach(s => {
+            sessionIdx += 1;
+            completedCount += 1;
+            sessionRowsHtml += `
+                <tr class="border-t border-slate-100 bg-white">
+                    <td class="px-3 py-2 font-mono font-semibold text-slate-700">${String(sessionIdx).padStart(2, '0')}</td>
+                    <td class="px-3 py-2 font-mono font-semibold text-slate-800">${escapeWhHtml(s.in_time)}</td>
+                    <td class="px-3 py-2 font-mono font-semibold text-slate-800">${escapeWhHtml(s.out_time)}</td>
+                    <td class="px-3 py-2 font-mono font-bold text-slate-900 text-right">${escapeWhHtml(formatCompactDuration(s.duration_hours))}</td>
+                </tr>
+            `;
+        });
+
+        if (hasLive) {
+            sessionIdx += 1;
+            liveCount += 1;
+            const liveInTime = dr.live_session_in || dr.first_in || '--';
+            const liveDur = formatCompactDuration(dr.in_progress_hours || 0);
+            sessionRowsHtml += `
+                <tr class="border-t border-emerald-100 bg-emerald-50/70">
+                    <td class="px-3 py-2 font-mono font-semibold text-slate-700">${String(sessionIdx).padStart(2, '0')}</td>
+                    <td class="px-3 py-2 font-mono font-semibold text-slate-800">${escapeWhHtml(liveInTime)}</td>
+                    <td class="px-3 py-2 font-semibold text-emerald-600">
+                        <span class="inline-flex items-center gap-1.5"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>Live</span>
+                    </td>
+                    <td class="px-3 py-2 font-mono font-bold text-slate-900 text-right">${escapeWhHtml(liveDur)}</td>
+                </tr>
+            `;
+        }
+    });
+
+    const sessionsSummaryText = liveCount > 0
+        ? `${completedCount} completed • ${liveCount} live`
+        : `${completedCount} completed`;
+
+    body.innerHTML = `
+        <div class="flex items-start justify-between gap-2 pb-4 mb-4 border-b border-slate-100">
+            <div class="flex items-center gap-3 min-w-0">
+                ${avatarHtml}
+                <div class="min-w-0">
+                    <div class="text-sm font-bold text-slate-900 truncate">${escapeWhHtml(emp.name || emp.employee_id)}</div>
+                    <div class="text-[11px] font-mono text-orange-600 truncate">${escapeWhHtml(emp.employee_id)} <span class="text-slate-400">•</span> <span class="text-slate-500 font-sans">${escapeWhHtml(emp.department || 'General')}</span></div>
+                </div>
+            </div>
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-700 border border-slate-200 whitespace-nowrap shrink-0">${escapeWhHtml(emp.shift_name || 'General Shift')}</span>
+        </div>
+
+        <div class="mb-4">
+            <div class="text-[11px] text-slate-500 mb-1">Net hours</div>
+            <div class="flex items-baseline justify-between mb-2">
+                <div>
+                    <span class="text-lg font-bold text-slate-900 font-mono">${escapeWhHtml(formatWorkDuration(totHrs))}</span>
+                    <span class="text-xs font-medium text-slate-400 ml-1">/ ${reqHrs}h</span>
+                </div>
+                <span class="text-sm font-bold font-mono ${pctColor}">${pct}%</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                <div class="h-full ${barFill} rounded-full transition-all duration-300" style="width: ${pct}%"></div>
+            </div>
+            <div class="text-right text-[11px] text-slate-500 mt-1.5">${escapeWhHtml(subNote)}</div>
+        </div>
+
+        <div class="grid grid-cols-2 divide-x divide-slate-200 border-y border-slate-100 py-2.5 mb-4 text-xs">
+            <div class="flex items-center gap-2 pr-2">
+                <i class="fa-solid fa-mug-hot text-orange-500 text-xs"></i>
+                <span class="font-semibold text-orange-600">Breaks ${escapeWhHtml(formatMinutesHM(emp.break_minutes))}</span>
+            </div>
+            <div class="pl-3 text-right text-slate-600 font-medium">${sessionsSummaryText}</div>
+        </div>
+
+        <div class="rounded-xl border border-slate-200 overflow-hidden bg-white">
+            <table class="w-full text-left text-[11px]">
+                <thead class="bg-slate-50 text-slate-500 font-semibold border-b border-slate-200">
+                    <tr>
+                        <th class="px-3 py-2">Session</th>
+                        <th class="px-3 py-2">In</th>
+                        <th class="px-3 py-2">Out</th>
+                        <th class="px-3 py-2 text-right">Duration</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${sessionRowsHtml || `<tr><td colspan="4" class="px-3 py-4 text-center text-slate-400">No session records</td></tr>`}
+                </tbody>
+            </table>
+        </div>
+    `;
+
+    panel.classList.remove('hidden');
+}
+
+function closeWhBreakdown() {
+    window._selectedWhDomId = null;
+    const panel = document.getElementById('whDetailPanel');
+    if (panel) panel.classList.add('hidden');
+    document.querySelectorAll('.wh-employee-row').forEach(row => {
+        row.classList.remove('bg-orange-50/70', 'border-l-orange-500');
+        row.classList.add('border-l-transparent');
+    });
 }
 
 function exportWorkingHoursCSV() {

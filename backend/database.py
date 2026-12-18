@@ -736,6 +736,7 @@ def calculate_employee_daily_hours(employee_id: str, date_str: str, company_id: 
         "break_minutes": break_minutes,
         "completed_sessions": len(sessions),
         "is_currently_in": is_currently_in,
+        "live_session_in": current_in["time"] if current_in is not None else None,
         "current_status": current_status,
         "work_day_status": work_day_status,
         "overtime_hours": overtime_hours,
@@ -924,6 +925,8 @@ def get_working_hours_report(
                 "status": d_data["current_status"],
                 "early_exit_info": early_txt,
                 "is_currently_in": d_data["is_currently_in"],
+                "live_session_in": d_data.get("live_session_in"),
+                "in_progress_hours": d_data.get("in_progress_hours", 0.0),
                 "shift_id": d_data.get("shift_id", ""),
                 "shift_name": d_data.get("shift_name", "General Shift"),
                 "sessions": d_data["sessions"]

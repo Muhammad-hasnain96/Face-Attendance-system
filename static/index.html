@@ -2363,32 +2363,44 @@
                     </div>
                 </div>
 
-                <!-- Working Hours Table -->
-                <div class="saas-card overflow-hidden">
-                    <div class="overflow-x-auto">
-                        <table class="w-full text-left text-sm text-slate-700 dark:text-slate-300">
-                            <thead class="bg-slate-50 dark:bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
-                                <tr>
-                                    <th scope="col" class="px-5 py-3.5 min-w-[200px]">Employee</th>
-                                    <th scope="col" class="px-4 py-3.5">Shift</th>
-                                    <th scope="col" class="px-4 py-3.5" id="whColInHeader">First In</th>
-                                    <th scope="col" class="px-4 py-3.5" id="whColOutHeader">Last Out</th>
-                                    <th scope="col" class="px-4 py-3.5">Sessions &amp; Breaks</th>
-                                    <th scope="col" class="px-5 py-3.5 min-w-[220px]">Net Working Hours</th>
-                                    <th scope="col" class="px-4 py-3.5">Status</th>
-                                    <th scope="col" class="px-4 py-3.5 text-right">Breakdown</th>
-                                </tr>
-                            </thead>
-                            <tbody id="workingHoursTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                                <tr>
-                                    <td colspan="8" class="text-center py-12 text-slate-500">
-                                        <i class="fa-solid fa-spinner fa-spin text-orange-500 text-2xl mb-2"></i>
-                                        <p>Calculating employee working hours...</p>
-                                    </td>
-                                </tr>
-                            </tbody>
-                        </table>
+                <!-- Working Hours Split Layout: Table + Side Hours Breakdown -->
+                <div id="whSplitLayout" class="flex flex-col lg:flex-row gap-4 items-start">
+                    <div id="whTableCard" class="saas-card overflow-hidden flex-1 min-w-0 w-full">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-sm text-slate-700 dark:text-slate-300">
+                                <thead class="bg-slate-50 dark:bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                                    <tr>
+                                        <th scope="col" class="px-5 py-3.5 min-w-[200px]">Employee</th>
+                                        <th scope="col" class="px-4 py-3.5">Shift</th>
+                                        <th scope="col" class="px-4 py-3.5" id="whColInHeader">First In</th>
+                                        <th scope="col" class="px-4 py-3.5" id="whColOutHeader">Last Out</th>
+                                        <th scope="col" class="px-4 py-3.5">Sessions &amp; Breaks</th>
+                                        <th scope="col" class="px-5 py-3.5 min-w-[220px]">Net Working Hours</th>
+                                        <th scope="col" class="px-4 py-3.5">Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="workingHoursTableBody" class="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                                    <tr>
+                                        <td colspan="7" class="text-center py-12 text-slate-500">
+                                            <i class="fa-solid fa-spinner fa-spin text-orange-500 text-2xl mb-2"></i>
+                                            <p>Calculating employee working hours...</p>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
                     </div>
+
+                    <!-- Right Side Panel: Hours Breakdown -->
+                    <aside id="whDetailPanel" class="hidden w-full lg:w-[350px] xl:w-[370px] shrink-0 saas-card p-5 lg:sticky lg:top-4 transition-all">
+                        <div class="flex items-center justify-between pb-3.5 mb-4 border-b border-slate-100">
+                            <h3 class="text-base font-bold text-slate-900">Hours breakdown</h3>
+                            <button type="button" onclick="closeWhBreakdown()" class="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 flex items-center justify-center transition" title="Close breakdown">
+                                <i class="fa-solid fa-xmark text-sm"></i>
+                            </button>
+                        </div>
+                        <div id="whDetailBody"></div>
+                    </aside>
                 </div>
             </section>
 
@@ -4646,7 +4658,7 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=4.2.4"></script>
+    <script src="/static/app.js?v=4.2.5"></script>
 </body>
 
 </html>
