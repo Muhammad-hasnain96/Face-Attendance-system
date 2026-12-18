@@ -3953,32 +3953,93 @@ setInterval(() => {
     }
 }, 15000);
 
-async function deleteStaff(empId) {
+let _pendingDeleteStaff = null;
 
-    if (!confirm(`Move staff ID ${empId} to Recently Deleted? You can restore or permanently delete them from Recently Deleted.`)) return;
+function openDeleteStaffModal(empId, mode = 'soft') {
+    const emp = (mode === 'soft' ? employeesMap[empId] : (window._deletedEmployeesMap && window._deletedEmployeesMap[empId])) || { employee_id: empId, name: empId };
+    const modal = document.getElementById('deleteStaffConfirmModal');
+    if (!modal) return;
 
-    try {
+    _pendingDeleteStaff = { empId, mode };
 
-        const res = await fetch(`/api/employees/${empId}`, { method: 'DELETE' });
+    const titleEl = document.getElementById('deleteStaffModalTitle');
+    const descEl = document.getElementById('deleteStaffModalDesc');
+    const btnLabelEl = document.getElementById('deleteStaffConfirmLabel');
+    const nameEl = document.getElementById('deleteStaffDisplayName');
+    const idEl = document.getElementById('deleteStaffIdBadge');
+    const avatarEl = document.getElementById('deleteStaffAvatarBox');
 
-        if (res.ok) {
-
-            showToast(`Moved employee ${empId} to Recently Deleted`, 'info');
-
-            loadEmployees();
-
-            loadDeletedEmployees();
-
-            loadStats();
-
-        }
-
-    } catch (e) {
-
-        showToast("Error deleting employee", 'error');
-
+    if (mode === 'permanent') {
+        if (titleEl) titleEl.innerText = 'Delete Permanently?';
+        if (descEl) descEl.innerText = 'All face photos and login credentials will be erased forever and cannot be undone.';
+        if (btnLabelEl) btnLabelEl.innerText = 'Delete Permanently';
+    } else {
+        if (titleEl) titleEl.innerText = 'Move to Recently Deleted?';
+        if (descEl) descEl.innerText = 'You can restore this profile or delete it permanently from Recently Deleted.';
+        if (btnLabelEl) btnLabelEl.innerText = 'Move to Recently Deleted';
     }
 
+    if (nameEl) nameEl.innerText = emp.name || empId;
+    if (idEl) idEl.innerText = emp.employee_id || empId;
+    if (avatarEl) {
+        const initial = (emp.name || empId || 'E').charAt(0).toUpperCase();
+        const photoUrl = emp.photo_path ? (emp.photo_path.startsWith('/faces/') ? emp.photo_path : `/faces/${emp.photo_path}`) : '';
+        avatarEl.innerHTML = photoUrl
+            ? `<img src="${photoUrl}" alt="${emp.name || ''}" class="w-full h-full object-cover" onerror="this.parentElement.innerHTML='<span class=\\'font-bold text-xl text-orange-600\\'>${initial}</span>'">`
+            : `<span class="font-bold text-xl text-orange-600">${initial}</span>`;
+    }
+
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+}
+
+function closeDeleteStaffModal() {
+    _pendingDeleteStaff = null;
+    const modal = document.getElementById('deleteStaffConfirmModal');
+    if (modal) {
+        modal.classList.add('hidden');
+        modal.style.display = 'none';
+    }
+}
+
+async function confirmDeleteStaffAction() {
+    if (!_pendingDeleteStaff) return;
+    const { empId, mode } = _pendingDeleteStaff;
+    const btn = document.getElementById('deleteStaffConfirmBtn');
+    const lbl = document.getElementById('deleteStaffConfirmLabel');
+
+    if (btn) btn.disabled = true;
+    if (lbl) lbl.innerText = mode === 'permanent' ? 'Deleting...' : 'Moving...';
+
+    try {
+        const url = mode === 'permanent'
+            ? `/api/employees/${encodeURIComponent(empId)}/permanent`
+            : `/api/employees/${encodeURIComponent(empId)}`;
+        const res = await fetch(url, { method: 'DELETE' });
+        if (res.ok) {
+            showToast(
+                mode === 'permanent'
+                    ? `Permanently deleted ${empId}`
+                    : `Moved employee ${empId} to Recently Deleted`,
+                'info'
+            );
+            closeDeleteStaffModal();
+            if (mode === 'soft') loadEmployees();
+            loadDeletedEmployees();
+            loadStats();
+        } else {
+            showToast(mode === 'permanent' ? 'Failed to permanently delete employee' : 'Failed to delete employee', 'error');
+        }
+    } catch (e) {
+        showToast('Error deleting employee: ' + e.message, 'error');
+    } finally {
+        if (btn) btn.disabled = false;
+        if (lbl) lbl.innerText = mode === 'permanent' ? 'Delete Permanently' : 'Move to Recently Deleted';
+    }
+}
+
+async function deleteStaff(empId) {
+    openDeleteStaffModal(empId, 'soft');
 }
 
 let currentStaffDirectoryView = 'active';
@@ -4028,7 +4089,9 @@ async function loadDeletedEmployees() {
         }
 
         let html = '';
+        window._deletedEmployeesMap = {};
         employees.forEach(emp => {
+            window._deletedEmployeesMap[emp.employee_id] = emp;
             const photoUrl = emp.photo_path ? `/faces/${emp.photo_path}` : '';
             const initial = escapeWhHtml((emp.name || 'E').charAt(0).toUpperCase());
             const safeId = escapeWhHtml(emp.employee_id);
@@ -4086,19 +4149,7 @@ async function restoreDeletedStaff(empId) {
 }
 
 async function permanentDeleteStaff(empId) {
-    if (!confirm(`Permanently delete ${empId}? All face photos and login credentials will be erased forever and cannot be undone.`)) return;
-    try {
-        const res = await fetch(`/api/employees/${encodeURIComponent(empId)}/permanent`, { method: 'DELETE' });
-        if (res.ok) {
-            showToast(`Permanently deleted ${empId}`, 'info');
-            loadDeletedEmployees();
-            loadStats();
-        } else {
-            showToast("Failed to permanently delete employee", "error");
-        }
-    } catch (e) {
-        showToast("Error permanently deleting employee: " + e.message, "error");
-    }
+    openDeleteStaffModal(empId, 'permanent');
 }
 
 // --- MULTI-PHOTO ENROLLMENT & WEBCAM ---
