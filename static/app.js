@@ -3728,7 +3728,7 @@ async function loadEmployees() {
         employees.forEach(emp => {
             employeesMap[emp.employee_id] = emp;
             const photoUrl = emp.photo_path ? `/faces/${emp.photo_path}` : '';
-            const faceCount = emp.face_count || 1;
+            const faceCount = (emp.face_count !== undefined && emp.face_count !== null) ? Number(emp.face_count) : (emp.photo_path ? 1 : 0);
             const initial = (emp.name || 'E').charAt(0).toUpperCase();
 
             html += `

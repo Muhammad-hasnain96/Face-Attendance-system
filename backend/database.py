@@ -417,7 +417,9 @@ def get_all_employees(company_id: Optional[str] = None):
     cursor = conn.cursor()
     if company_id:
         cursor.execute("""
-            SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
+            SELECT e.*,
+                   COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name,
+                   (SELECT COUNT(*) FROM employee_faces ef WHERE ef.employee_id = e.employee_id AND COALESCE(ef.company_id, '') = COALESCE(e.company_id, '')) AS face_count
             FROM employees e
             LEFT JOIN shifts s ON e.assigned_shift_id = s.id
             WHERE e.company_id = ? AND COALESCE(e.is_deleted, 0) = 0
@@ -425,7 +427,9 @@ def get_all_employees(company_id: Optional[str] = None):
         """, (company_id,))
     else:
         cursor.execute("""
-            SELECT e.*, COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name
+            SELECT e.*,
+                   COALESCE(s.name, CASE WHEN e.assigned_shift_id LIKE 'gen_%' THEN 'General Shift' ELSE '' END) AS assigned_shift_name,
+                   (SELECT COUNT(*) FROM employee_faces ef WHERE ef.employee_id = e.employee_id AND COALESCE(ef.company_id, '') = COALESCE(e.company_id, '')) AS face_count
             FROM employees e
             LEFT JOIN shifts s ON e.assigned_shift_id = s.id
             WHERE COALESCE(e.is_deleted, 0) = 0
