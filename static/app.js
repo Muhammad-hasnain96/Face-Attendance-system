@@ -773,10 +773,8 @@ async function loadMyAttendance() {
         const data = await res.json();
 
         // Update Profile Elements
-
-        if (data.profile) {
-
-            const p = data.profile;
+        const p = data.profile || data.employee;
+        if (p) {
 
             const nameEl = document.getElementById('empHeaderName');
 
@@ -819,14 +817,12 @@ async function loadMyAttendance() {
         }
 
         // Today's Status
-
         const todayTimeEl = document.getElementById('empTodayTime');
-
         const todayLocEl = document.getElementById('empTodayLocation');
-
         const todayIcon = document.getElementById('empTodayIcon');
-
         const kpiStatus = document.getElementById('empKpiStatus');
+        const dsToday = data.daily_summary || {};
+        const tsToday = data.today_stats || {};
 
         if (data.today_record || data.today_checkout) {
 
@@ -906,6 +902,35 @@ async function loadMyAttendance() {
 
             }
 
+        } else if (dsToday.is_currently_in || (tsToday.check_in && tsToday.check_in !== '--') || (tsToday.check_out && tsToday.check_out !== '--')) {
+
+            if (dsToday.is_currently_in) {
+                const inTime = dsToday.live_session_in || dsToday.first_in || tsToday.check_in || '--';
+                if (todayTimeEl) todayTimeEl.innerText = `Checked in at ${inTime}`;
+                if (todayLocEl) todayLocEl.innerText = `${dsToday.shift_name || 'General Shift'} • ${dsToday.current_status || 'Active On-Site'}`;
+                if (todayIcon) {
+                    todayIcon.className = 'w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-500 border border-emerald-500/30 flex items-center justify-center text-lg';
+                    todayIcon.innerHTML = '<i class="fa-solid fa-circle-check"></i>';
+                }
+                if (kpiStatus) {
+                    kpiStatus.innerText = 'Present On-Site';
+                    kpiStatus.className = 'text-lg font-bold text-emerald-500';
+                }
+            } else {
+                const outTime = tsToday.check_out || dsToday.last_out || '--';
+                const hrsStr = dsToday.total_hours_formatted || tsToday.work_hours || '0h 0m';
+                if (todayTimeEl) todayTimeEl.innerText = `Checked OUT at ${outTime} (${hrsStr} worked)`;
+                if (todayLocEl) todayLocEl.innerText = `${dsToday.shift_name || 'General Shift'} • ${dsToday.work_day_status || tsToday.status || 'Checked-Out'}`;
+                if (todayIcon) {
+                    todayIcon.className = 'w-10 h-10 rounded-xl bg-slate-100 text-slate-600 border border-slate-200 flex items-center justify-center text-lg';
+                    todayIcon.innerHTML = '<i class="fa-solid fa-right-from-bracket"></i>';
+                }
+                if (kpiStatus) {
+                    kpiStatus.innerText = 'Checked-Out Today';
+                    kpiStatus.className = 'text-lg font-bold text-slate-600';
+                }
+            }
+
         } else {
 
             if (todayTimeEl) todayTimeEl.innerText = 'Not Marked Today';
@@ -931,19 +956,14 @@ async function loadMyAttendance() {
         }
 
         // Monthly & Total Stats
-
-        if (data.stats) {
-
-            const kpiMonth = document.getElementById('empKpiMonth');
-
-            const kpiTotal = document.getElementById('empKpiTotal');
-
-            if (kpiMonth) kpiMonth.innerText = `${data.stats.days_present_this_month || 0} Days`;
-
-            if (kpiTotal) kpiTotal.innerText = `${data.stats.total_days_present || 0} Days`;
+        const kpiMonth = document.getElementById('empKpiMonth');
+        const kpiTotal = document.getElementById('empKpiTotal');
+        const monthDays = (data.stats && data.stats.days_present_this_month != null) ? data.stats.days_present_this_month : 0;
+        const totalDays = (data.stats && data.stats.total_days_present != null) ? data.stats.total_days_present : ((data.today_stats && data.today_stats.total_days) || 0);
+        if (kpiMonth) kpiMonth.innerText = `${monthDays} Days`;
+        if (kpiTotal) kpiTotal.innerText = `${totalDays} Days`;
 
         // Cumulative Daily Working Hours & Breaks
-
         if (data.daily_summary) {
 
             const ds = data.daily_summary;
@@ -954,23 +974,20 @@ async function loadMyAttendance() {
 
             if (workHoursEl) {
 
-                workHoursEl.innerText = `${ds.total_hours} hrs (${ds.total_hours_formatted})`;
+                workHoursEl.innerText = ds.total_hours_formatted || formatWorkDuration(ds.total_hours || 0);
 
             }
 
             if (workDetailEl) {
 
-                workDetailEl.innerText = `${ds.completed_sessions} Sessions • ${ds.break_minutes}m Break`;
+                workDetailEl.innerText = `${ds.completed_sessions || 0} Sessions • ${ds.break_minutes || 0}m Break`;
 
             }
 
         }
 
-        }
-
         // History logs table
-
-        const logs = data.history || [];
+        const logs = data.history || data.logs || [];
 
         if (logs.length === 0) {
 
@@ -978,7 +995,7 @@ async function loadMyAttendance() {
 
                 <tr>
 
-                    <td colspan="6" class="py-10 text-center text-slate-500">
+                    <td colspan="8" class="py-10 text-center text-slate-500">
 
                         <i class="fa-solid fa-clipboard-check text-2xl text-slate-600 mb-2"></i>
 

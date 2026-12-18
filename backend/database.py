@@ -1076,9 +1076,9 @@ def get_employee_attendance_portal(employee_id: str, date_filter: Optional[str] 
     conn = get_connection()
     cursor = conn.cursor()
     if company_id:
-        cursor.execute("SELECT id, name, employee_id, department, photo_path, created_at, company_id FROM employees WHERE employee_id = ? AND company_id = ?", (employee_id, company_id))
+        cursor.execute("SELECT id, name, employee_id, department, photo_path, created_at, company_id FROM employees WHERE employee_id = ? AND company_id = ? AND COALESCE(is_deleted, 0) = 0", (employee_id, company_id))
     else:
-        cursor.execute("SELECT id, name, employee_id, department, photo_path, created_at, company_id FROM employees WHERE employee_id = ?", (employee_id,))
+        cursor.execute("SELECT id, name, employee_id, department, photo_path, created_at, company_id FROM employees WHERE employee_id = ? AND COALESCE(is_deleted, 0) = 0", (employee_id,))
     emp_row = cursor.fetchone()
     if not emp_row:
         conn.close()
@@ -1099,6 +1099,15 @@ def get_employee_attendance_portal(employee_id: str, date_filter: Optional[str] 
     """, (employee_id, cid))
     total_days_row = cursor.fetchone()
     total_days = total_days_row["total_days"] if total_days_row else 0
+
+    month_prefix = now.strftime("%Y-%m")
+    cursor.execute("""
+    SELECT count(DISTINCT date) as month_days
+    FROM attendance_logs
+    WHERE employee_id = ? AND company_id = ? AND date LIKE ?
+    """, (employee_id, cid, f"{month_prefix}%"))
+    month_days_row = cursor.fetchone()
+    month_days = month_days_row["month_days"] if month_days_row else 0
 
     if date_filter:
         cursor.execute("""
@@ -1127,6 +1136,10 @@ def get_employee_attendance_portal(employee_id: str, date_filter: Optional[str] 
             "total_days": total_days,
             "status": "Checked-In" if daily_summary["is_currently_in"] else ("Checked-Out" if daily_summary["last_out"] else "Absent"),
             "work_hours": daily_summary["total_hours_formatted"]
+        },
+        "stats": {
+            "days_present_this_month": month_days,
+            "total_days_present": total_days
         },
         "daily_summary": daily_summary,
         "logs": [dict(l) for l in logs]

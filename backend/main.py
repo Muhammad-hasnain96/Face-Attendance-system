@@ -860,7 +860,7 @@ def get_my_attendance(request: Request, date: Optional[str] = None, employee_id:
 
             raise HTTPException(status_code=403, detail="No employee profile linked to this account.")
 
-    elif session.get("role") in ["admin", "hr"]:
+    elif session.get("role") in ["admin", "company_admin", "super_admin", "hr"]:
 
         target_emp_id = employee_id or session.get("employee_id")
 
@@ -870,11 +870,11 @@ def get_my_attendance(request: Request, date: Optional[str] = None, employee_id:
 
 
 
-    data = get_employee_attendance_portal(target_emp_id, date_filter=date)
+    data = get_employee_attendance_portal(target_emp_id, date_filter=date, company_id=session.get("company_id"))
 
-    if "error" in data:
+    if not data or "error" in data:
 
-        raise HTTPException(status_code=404, detail=data["error"])
+        raise HTTPException(status_code=404, detail=(data or {}).get("error", "Employee profile not found."))
 
     return data
 
