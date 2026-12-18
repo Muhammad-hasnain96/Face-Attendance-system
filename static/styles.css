@@ -393,6 +393,9 @@ body:not(.theme-dark) button[class*="from-blue-500"],
 body:not(.theme-dark) button.bg-emerald-600,
 
 body:not(.theme-dark) button.bg-rose-600,
+body:not(.theme-dark) button.bg-rose-600 *,
+body:not(.theme-dark) button.bg-rose-500,
+body:not(.theme-dark) button.bg-rose-500 *,
 
 body:not(.theme-dark) button[type="submit"],
 
