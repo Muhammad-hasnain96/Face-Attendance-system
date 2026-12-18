@@ -3742,8 +3742,10 @@ async function loadEmployees() {
             const faceCount = (emp.face_count !== undefined && emp.face_count !== null) ? Number(emp.face_count) : (emp.photo_path ? 1 : 0);
             const initial = (emp.name || 'E').charAt(0).toUpperCase();
 
+            const searchHaystack = escapeWhHtml(`${emp.name || ''} ${emp.employee_id || ''} ${emp.department || 'General'}`.toLowerCase());
+
             html += `
-            <div class="saas-card p-5 flex flex-col justify-between text-center relative group hover:border-orange-400/60 transition-all duration-200">
+            <div data-search="${searchHaystack}" class="saas-card p-5 flex flex-col justify-between text-center relative group hover:border-orange-400/60 transition-all duration-200">
                 <!-- Top Header: ID Badge & Edit/Delete Actions -->
                 <div class="w-full flex items-center justify-between mb-3">
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold bg-orange-50 text-orange-600 border border-orange-200/80">
@@ -4109,8 +4111,10 @@ async function loadDeletedEmployees() {
             const safeName = escapeWhHtml(emp.name || 'Staff Member');
             const delDate = escapeWhHtml((emp.deleted_at || '').slice(0, 16) || 'Recently');
 
+            const delSearchHaystack = escapeWhHtml(`${emp.name || ''} ${emp.employee_id || ''} ${emp.department || 'General'}`.toLowerCase());
+
             html += `
-            <div class="saas-card p-5 flex flex-col justify-between text-center border border-rose-200/80 bg-rose-50/20">
+            <div data-search="${delSearchHaystack}" class="saas-card p-5 flex flex-col justify-between text-center border border-rose-200/80 bg-rose-50/20">
                 <div class="w-full flex items-center justify-between mb-3">
                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-md font-mono text-[11px] font-bold bg-rose-50 text-rose-600 border border-rose-200">
                         ID: ${safeId}
@@ -6195,7 +6199,7 @@ function filterStaffDirectory() {
 
     cards.forEach(card => {
 
-        const text = card.innerText.toLowerCase();
+        const text = (card.dataset.search || card.innerText).toLowerCase();
 
         if (!query || text.includes(query)) {
 
