@@ -3077,7 +3077,7 @@ async function loadAbsentEmployees() {
                         </span>
                     </td>
                     <td class="px-5 py-3.5 text-right">
-                        <button type="button" onclick="openManualPunchModal('${safeEmpId}', '${safeName}')" class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-600/20 dark:hover:bg-emerald-600/30 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 transition shadow-sm" title="Regularize Attendance">
+                        <button type="button" onclick="openManualPunchModal('${safeEmpId}', '${safeName}')" class="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-orange-500 hover:bg-orange-600 text-white shadow-sm whitespace-nowrap transition cursor-pointer" title="Regularize Attendance">
                             <i class="fa-solid fa-clipboard-user text-[11px]"></i>
                             <span>Mark Present</span>
                         </button>
@@ -3091,7 +3091,7 @@ async function loadAbsentEmployees() {
         if (tbody) {
             tbody.innerHTML = `
                 <tr>
-                    <td colspan="7" class="text-center py-10 text-rose-400 text-xs">
+                    <td colspan="6" class="text-center py-10 text-rose-400 text-xs">
                         <i class="fa-solid fa-triangle-exclamation mr-1.5"></i>
                         Failed to load absent roster. Please check network connection.
                     </td>
