@@ -21,7 +21,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
-    <link rel="stylesheet" href="/static/styles.css?v=3.7.3">
+    <link rel="stylesheet" href="/static/styles.css?v=3.7.4">
 
     <!-- Prevent landing-page flash when an authenticated session is refreshing -->
     <script>
@@ -1136,8 +1136,8 @@
         <div id="mobileSidebarBackdrop" onclick="closeMobileSidebar()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-30 hidden md:hidden"></div>
 
         <!-- DESKTOP LEFT-EDGE HOVER TRIGGER (Auto-Hide Sidebar) -->
-        <div id="sidebarHoverTrigger" class="hidden fixed inset-y-0 left-0 w-4 z-40 cursor-pointer group" title="Hover to open sidebar">
-            <div class="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-14 rounded-r-full bg-orange-500/45 group-hover:bg-orange-500 transition-all shadow-sm"></div>
+        <div id="sidebarHoverTrigger" class="fixed inset-y-0 left-0 w-5 z-40 cursor-pointer group" style="display: none;" title="Hover to open sidebar">
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-16 rounded-r-full bg-orange-500/65 group-hover:bg-orange-500 group-hover:w-2 transition-all shadow-md"></div>
         </div>
 
         <!-- LEFT SIDEBAR (Responsive Drawer on Mobile, Fixed on Desktop) -->
@@ -4673,7 +4673,7 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=4.3.6"></script>
+    <script src="/static/app.js?v=4.3.7"></script>
 </body>
 
 </html>

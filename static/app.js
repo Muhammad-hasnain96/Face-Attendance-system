@@ -9070,13 +9070,12 @@ function updateDesktopSidebarAutoHide(tabId) {
     if (tabId === 'dashboard') {
         sidebar.classList.remove('sidebar-auto-hide');
         if (trigger) {
-            trigger.classList.add('hidden');
-            trigger.classList.remove('md:block');
+            trigger.classList.remove('sidebar-trigger-active');
         }
     } else {
         sidebar.classList.add('sidebar-auto-hide');
         if (trigger) {
-            trigger.classList.add('hidden', 'md:block');
+            trigger.classList.add('sidebar-trigger-active');
         }
     }
 }
@@ -9106,7 +9105,24 @@ function initSidebarHoverBehavior() {
     };
 
     trigger.addEventListener('mouseenter', openHoverSidebar);
+    trigger.addEventListener('click', openHoverSidebar);
     trigger.addEventListener('mouseleave', scheduleCloseHoverSidebar);
     sidebar.addEventListener('mouseenter', openHoverSidebar);
     sidebar.addEventListener('mouseleave', scheduleCloseHoverSidebar);
+
+    // Reliable left-edge proximity detection even on fast cursor movement
+    document.addEventListener('mousemove', (e) => {
+        if (window.innerWidth < 768) return;
+        if (!sidebar.classList.contains('sidebar-auto-hide')) return;
+        if (e.clientX <= 20) {
+            openHoverSidebar();
+        } else if (sidebar.classList.contains('sidebar-hover-open') && e.clientX > 272) {
+            scheduleCloseHoverSidebar();
+        } else if (sidebar.classList.contains('sidebar-hover-open') && e.clientX <= 260) {
+            if (_sidebarHoverCloseTimer) {
+                clearTimeout(_sidebarHoverCloseTimer);
+                _sidebarHoverCloseTimer = null;
+            }
+        }
+    });
 }

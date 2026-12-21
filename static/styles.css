@@ -1307,6 +1307,10 @@ body.theme-dark #whPresetGroup {
 
 /* Desktop Auto-Hide Sidebar on Non-Overview Tabs */
 @media (min-width: 768px) {
+    #sidebarHoverTrigger.sidebar-trigger-active {
+        display: block !important;
+    }
+
     #appSidebar.sidebar-auto-hide {
         position: fixed !important;
         top: 0;
