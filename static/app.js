@@ -1791,6 +1791,8 @@ function switchTab(tabId) {
         }
     }
 
+    updateDesktopSidebarAutoHide(tabId);
+
     if (tabId === 'companies') { loadCompaniesFleet(); }
     if (tabId === 'subscriptions') { loadSubscriptionRequests(); }
 
@@ -9048,4 +9050,63 @@ document.addEventListener('click', function(e) {
 document.addEventListener('DOMContentLoaded', function() {
     updateRoiCalc();
     initLandingTabsScrollspy();
+    initSidebarHoverBehavior();
 });
+
+let _sidebarHoverCloseTimer = null;
+
+function updateDesktopSidebarAutoHide(tabId) {
+    const sidebar = document.getElementById('appSidebar');
+    const trigger = document.getElementById('sidebarHoverTrigger');
+    if (!sidebar) return;
+
+    if (_sidebarHoverCloseTimer) {
+        clearTimeout(_sidebarHoverCloseTimer);
+        _sidebarHoverCloseTimer = null;
+    }
+
+    sidebar.classList.remove('sidebar-hover-open');
+
+    if (tabId === 'dashboard') {
+        sidebar.classList.remove('sidebar-auto-hide');
+        if (trigger) {
+            trigger.classList.add('hidden');
+            trigger.classList.remove('md:block');
+        }
+    } else {
+        sidebar.classList.add('sidebar-auto-hide');
+        if (trigger) {
+            trigger.classList.add('hidden', 'md:block');
+        }
+    }
+}
+
+function initSidebarHoverBehavior() {
+    const sidebar = document.getElementById('appSidebar');
+    const trigger = document.getElementById('sidebarHoverTrigger');
+    if (!sidebar || !trigger) return;
+
+    const openHoverSidebar = () => {
+        if (window.innerWidth < 768) return;
+        if (!sidebar.classList.contains('sidebar-auto-hide')) return;
+        if (_sidebarHoverCloseTimer) {
+            clearTimeout(_sidebarHoverCloseTimer);
+            _sidebarHoverCloseTimer = null;
+        }
+        sidebar.classList.add('sidebar-hover-open');
+    };
+
+    const scheduleCloseHoverSidebar = () => {
+        if (window.innerWidth < 768) return;
+        if (!sidebar.classList.contains('sidebar-auto-hide')) return;
+        if (_sidebarHoverCloseTimer) clearTimeout(_sidebarHoverCloseTimer);
+        _sidebarHoverCloseTimer = setTimeout(() => {
+            sidebar.classList.remove('sidebar-hover-open');
+        }, 180);
+    };
+
+    trigger.addEventListener('mouseenter', openHoverSidebar);
+    trigger.addEventListener('mouseleave', scheduleCloseHoverSidebar);
+    sidebar.addEventListener('mouseenter', openHoverSidebar);
+    sidebar.addEventListener('mouseleave', scheduleCloseHoverSidebar);
+}

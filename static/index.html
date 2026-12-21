@@ -1135,6 +1135,11 @@
         <!-- MOBILE SIDEBAR BACKDROP -->
         <div id="mobileSidebarBackdrop" onclick="closeMobileSidebar()" class="fixed inset-0 bg-slate-900/50 backdrop-blur-xs z-30 hidden md:hidden"></div>
 
+        <!-- DESKTOP LEFT-EDGE HOVER TRIGGER (Auto-Hide Sidebar) -->
+        <div id="sidebarHoverTrigger" class="hidden fixed inset-y-0 left-0 w-4 z-40 cursor-pointer group" title="Hover to open sidebar">
+            <div class="absolute left-0 top-1/2 -translate-y-1/2 w-1.5 h-14 rounded-r-full bg-orange-500/45 group-hover:bg-orange-500 transition-all shadow-sm"></div>
+        </div>
+
         <!-- LEFT SIDEBAR (Responsive Drawer on Mobile, Fixed on Desktop) -->
 
         <aside id="appSidebar" class="fixed inset-y-0 left-0 z-40 w-64 h-full bg-slate-900/95 border-r border-slate-800/80 flex flex-col shrink-0 overflow-hidden transform -translate-x-full md:relative md:translate-x-0 transition-transform duration-200 ease-in-out">
@@ -4668,7 +4673,7 @@
         </div>
     </div>
 
-    <script src="/static/app.js?v=4.3.5"></script>
+    <script src="/static/app.js?v=4.3.6"></script>
 </body>
 
 </html>

@@ -1304,3 +1304,21 @@ body.theme-dark #whPresetGroup {
     background: #0f172a !important;
     border-color: #334155 !important;
 }
+
+/* Desktop Auto-Hide Sidebar on Non-Overview Tabs */
+@media (min-width: 768px) {
+    #appSidebar.sidebar-auto-hide {
+        position: fixed !important;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 45;
+        transform: translateX(-100%) !important;
+        box-shadow: none;
+    }
+
+    #appSidebar.sidebar-auto-hide.sidebar-hover-open {
+        transform: translateX(0) !important;
+        box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+    }
+}
