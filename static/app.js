@@ -1739,6 +1739,11 @@ function closeMobileSidebar() {
 function switchTab(tabId) {
     closeMobileSidebar();
 
+    const currentToday = getPKTTodayDate();
+    if (window._lastActiveDate && currentToday !== window._lastActiveDate) {
+        syncAllDateFiltersToToday(true);
+    }
+
     // If leaving cameras tab, pause video streams to save CPU and network
 
     if (currentTab === 'cameras' && tabId !== 'cameras') {
@@ -5824,37 +5829,38 @@ function clampDateInputToToday(el, showWarning = false) {
     return el.value || '';
 }
 
+function syncAllDateFiltersToToday(forceReset = true) {
+    const today = getPKTTodayDate();
+    window._lastActiveDate = today;
+
+    ['filterDate', 'filterEventsDate', 'filterUnknownDate', 'filterAbsentDate'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.max = today;
+            if (forceReset || !el.value || el.value > today) {
+                el.value = today;
+            }
+        }
+    });
+
+    const whS = document.getElementById('whStartDate');
+    const whE = document.getElementById('whEndDate');
+    if (whS && whE) {
+        whS.max = today;
+        whE.max = today;
+        if (forceReset || !whS.value || !whE.value || whS.value > today || whE.value > today) {
+            whS.value = today;
+            whE.value = today;
+            if (typeof highlightWhPreset === 'function') {
+                highlightWhPreset('whPresetToday');
+            }
+        }
+    }
+}
+
 function initAppAfterLogin() {
 
-    const today = getPKTTodayDate();
-
-    const filterDate = document.getElementById('filterDate');
-
-    if (filterDate) {
-        filterDate.max = today;
-        if (!filterDate.value || filterDate.value > today) filterDate.value = today;
-    }
-
-    const filterEvents = document.getElementById('filterEventsDate');
-
-    if (filterEvents) {
-        filterEvents.max = today;
-        if (!filterEvents.value || filterEvents.value > today) filterEvents.value = today;
-    }
-
-    const filterUnknown = document.getElementById('filterUnknownDate');
-
-    if (filterUnknown) {
-        filterUnknown.max = today;
-        if (!filterUnknown.value || filterUnknown.value > today) filterUnknown.value = today;
-    }
-
-    const filterAbsent = document.getElementById('filterAbsentDate');
-
-    if (filterAbsent) {
-        filterAbsent.max = today;
-        if (!filterAbsent.value || filterAbsent.value > today) filterAbsent.value = today;
-    }
+    syncAllDateFiltersToToday(true);
 
     // Start on Executive Overview
 
