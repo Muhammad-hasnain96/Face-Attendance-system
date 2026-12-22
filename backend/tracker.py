@@ -86,10 +86,17 @@ class TrackedFace:
         # Map SFace cosine score (0.30 - 0.60) to human-readable UI confidence (60% - 99%)
         conf_pct = round(min(99.0, max(60.0, ((max_score - 0.25) / 0.35) * 35.0 + 64.0)), 1)
 
-        # Dynamic confirmation rule:
-        # 1. Immediate confirmation if single frame has high confidence (>= cos_threshold + 0.08)
-        # 2. Or 2 consistent frames matching the same employee with score >= cos_threshold
-        if max_score >= (cos_threshold + 0.08) or (votes >= 2 and max_score >= cos_threshold):
+        avg_score = sum(scores) / len(scores)
+
+        # Dynamic confirmation rule (strict against borderline/side-profile false positives):
+        # 1. Immediate confirmation only for strong clear match (>= cos_threshold + 0.12)
+        # 2. 2 consistent frames for solid match (>= cos_threshold + 0.05)
+        # 3. 3 consistent frames with solid average (>= cos_threshold + 0.02) for borderline scores
+        if (
+            max_score >= (cos_threshold + 0.12)
+            or (votes >= 2 and max_score >= (cos_threshold + 0.05))
+            or (votes >= 3 and avg_score >= (cos_threshold + 0.02))
+        ):
             self.recognized_name = match_emp["name"]
             self.employee_id = emp_id
             self.confidence = conf_pct

@@ -112,7 +112,7 @@ class FaceEngine:
                 if skin_ratio < 0.15:
                     continue
 
-            # Sanity-check 5 facial landmarks (eyes must be above mouth, reasonable eye spacing)
+            # Sanity-check 5 facial landmarks (eyes must be above mouth, reject extreme side-profile or steep downward tilt)
             if len(f) >= 14:
                 re_x, re_y = float(f[4]), float(f[5])
                 le_x, le_y = float(f[6]), float(f[7])
@@ -120,7 +120,8 @@ class FaceEngine:
                 eye_avg_y = 0.5 * (re_y + le_y)
                 mouth_avg_y = 0.5 * (rm_y + lm_y)
                 eye_dist = abs(le_x - re_x)
-                if mouth_avg_y <= eye_avg_y or eye_dist < (0.15 * bw):
+                eye_to_mouth = mouth_avg_y - eye_avg_y
+                if eye_to_mouth < (0.20 * bh) or eye_dist < (0.22 * bw):
                     continue
 
             valid_faces.append(f)
@@ -224,13 +225,14 @@ class FaceEngine:
             return None, best_score
 
         # 2. Ambiguity check against runner-up employee
-        # If candidate #2 is ALSO above threshold and dangerously close to candidate #1, reject as ambiguous
+        # If candidate #2 is dangerously close to candidate #1 in borderline scores, reject as ambiguous
         if len(candidate_scores) > 1:
             second_score = candidate_scores[1][0]
-            if second_score >= threshold:
-                margin = best_score - second_score
-                if margin < 0.025 and best_score < 0.48:
-                    return None, best_score
+            margin = best_score - second_score
+            if best_score < 0.48 and margin < 0.04:
+                return None, best_score
+            if second_score >= threshold and margin < 0.025 and best_score < 0.52:
+                return None, best_score
 
         best_emp = emp_meta[best_eid]
         return best_emp, best_score

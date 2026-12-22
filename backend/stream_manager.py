@@ -315,9 +315,10 @@ class CameraStream:
                         cov_res = FaceCoveringDetector.analyze(resized_frame, track.bbox)
                         track.update_covering(cov_res)
 
-                    # Process biometric recognition if on detection frame and face meets min size (15px)
+                    # Process biometric recognition if on detection frame, clear face quality, and face meets min size (28px)
                     min_face_dim = min(w, h)
-                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 24 and getattr(track, "consecutive_misses", 0) == 0:
+                    det_score = float(track.face_data[14]) if (track.face_data is not None and len(track.face_data) > 14) else 1.0
+                    if is_detection_frame and not track.is_recognized and known_employees and min_face_dim >= 28 and det_score >= 0.65 and getattr(track, "consecutive_misses", 0) == 0:
                         try:
                             # Align & extract 128-d feature from enhanced detection frame
                             aligned_face, feature = self.face_engine.extract_feature(detection_frame, track.face_data)
